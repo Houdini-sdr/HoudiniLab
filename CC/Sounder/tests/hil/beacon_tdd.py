@@ -44,6 +44,8 @@ import SoapySDR  # noqa: E402
 from SoapySDR import (SOAPY_SDR_RX, SOAPY_SDR_TX, SOAPY_SDR_HAS_TIME,  # noqa: E402
                       SOAPY_SDR_END_BURST)
 import houdini_setup as hs  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "csi_gui"))
+from houdini_report import parse_report  # noqa: E402  the reports' one reader
 from houdini_setup import (run_burst, rx_framing, iq_from_cs16,  # noqa: E402
                            tx_iq_tone, tx_lfm_chirp)
 
@@ -67,11 +69,8 @@ def _hw_tick(sdr, tick_rate):
 
 def _arm(sdr, **kw):
     sdr.writeSetting("TDD_ARM", ",".join(f"{k}={v}" for k, v in kw.items()))
-    out = {}
-    for tok in sdr.readSetting("TDD_ARM").split():
-        k, v = tok.split("=", 1)
-        out[k] = v if k == "state" else int(v)
-    return out
+    # 0.9.0: 'epoch=..,stop=..,state=armed,accepted=1', or 'none' before a first arm.
+    return {k: int(v) if v.isdigit() else v for k, v in parse_report(sdr.readSetting("TDD_ARM"))[0].items()}
 
 
 def _cmd(sdr, c):
