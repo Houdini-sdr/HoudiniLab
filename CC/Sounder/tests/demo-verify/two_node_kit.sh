@@ -14,7 +14,9 @@
 # client on the second); confirm it before `pre`. A <tx_advance> other than the
 # config's own runs from a copy under $OUT, so the checkout stays clean.
 # Environment: OUT (default ~/app_archive/two_node), VENV (default
-# ~/houdini_test, also handed to demo_run.sh), CORES (default 16,18,19).
+# ~/houdini_test, also handed to demo_run.sh), CORES (default 16,18,19),
+# CONF_FILE (default files/houdini-dualband-xw-steer-slots.json, the demo; another
+# config's runs and copies carry its name, so the demo's are not overwritten).
 PHASE=${1:?pre|seat|demo}
 TXADV=${2:?tx_advance}
 PREFIX=${3:?host-plugin prefix}
@@ -23,7 +25,10 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 cd "$HERE/../.." || exit 2                     # CC/Sounder
 OUT=${OUT:-$HOME/app_archive/two_node}
 VENV=${VENV:-$HOME/houdini_test}
-BASE=files/houdini-dualband-xw-steer-slots.json
+DEMO_CONF=files/houdini-dualband-xw-steer-slots.json
+BASE=${CONF_FILE:-$DEMO_CONF}
+[ -f "$BASE" ] || { echo "no config $BASE"; exit 2; }
+NAME=; [ "$BASE" = "$DEMO_CONF" ] || NAME=$(basename "$BASE" .json | sed 's/^houdini-//')_
 TOPO=files/topology-houdini-dualband-swap.json
 CORES=${CORES:-16,18,19}
 mkdir -p "$OUT"
@@ -32,7 +37,7 @@ export LD_LIBRARY_PATH=$VIRTUAL_ENV/lib
 
 CONF=$BASE
 if [ "$(python3 -c "import json,sys; print(json.load(open('$BASE'))['tx_advance'][0])")" != "$TXADV" ]; then
-  CONF=$OUT/conf-txadv$TXADV.json
+  CONF=$OUT/conf-${NAME}txadv$TXADV.json
   python3 - "$BASE" "$CONF" "$TXADV" <<'PY' || exit 2
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -60,12 +65,12 @@ case $PHASE in
   seat|demo)
     SECS=150; [ "$PHASE" = demo ] && SECS=600
     pgrep -x sounder && { echo "a sounder already runs: refusing"; exit 3; }
-    TAG=two_node_${PHASE}_$TXADV
+    TAG=two_node_${PHASE}_$NAME$TXADV
     # run_rung.sh writes this run's name here before it launches anything; a
     # stale one from an earlier run of the same tag would name that run's
     # directory if this launch fails first.
     rm -f "ap79_runs/$TAG.current"
-    PACER=$OUT/pacer_${PHASE}_$TXADV.txt
+    PACER=$OUT/pacer_${PHASE}_$NAME$TXADV.txt
     rm -f "$PACER"
     ( sleep 45; python3 tests/demo-verify/pacer_core_check.py --cores "$CORES" > "$PACER" 2>&1; echo "rc=$?" >> "$PACER" ) &
     PACER_PID=$!
