@@ -143,6 +143,14 @@ check(any("refused by the host" in t and "ch0 2" in t for t in w) and any("Write
       and "FAIL" not in levels(lr2),
       "late TX writes the host refused and the plugin's Write rejected lines are warnings for the software lane "
       "(mutation: late_refusals not read)")
+LAT = ("57:2 INFOR: UE 192.168.10.21 mode V: TX_CONVERTER_LATENCY -> ch0:ticks=26,frac=17749,r_ps=2204,coarse_delay=0,"
+       "latency_src=table,emit_lead=0;ch1:ticks=26,frac=17749,r_ps=2204,coarse_delay=9,latency_src=%s,emit_lead=0")
+check("WARN" not in levels(GOOD + [LAT % "table"]),
+      "converter latencies from the table are no warning (mutation: every latency line warned)")
+w = [t for lv, t in rs.verdict(GOOD + [LAT % "fabric"]) if lv == "WARN"]
+check(len(w) == 1 and "UE 192.168.10.21 TX ch1 latency_src=fabric" in w[0] and "ch0" not in w[0],
+      "a stream whose converter latency is not the table's warns, naming the node, direction and channel "
+      "(mutations: latency_src not read, or read from the device group): %s" % w)
 K2 = rs.alarm_kinds([
     "57:4 WARNG: UE x link health: [UE x] 5.0 s: irq 1/s, preflight FAIL TX1:late=11: preflight new FAIL TX1:late=11 | app: rx_err +0, rx_short +0, rx_pad +0, tx_short +0, tx_sat +0",
     "57:5 WARNG: UE x link health: [UE x] 5.0 s: irq 1/s, preflight FAIL TX1:late=11: preflight new FAIL TX1:late=11; tx1.late +3 | app: rx_err +0, rx_short +0, rx_pad +0, tx_short +0, tx_sat +0"])

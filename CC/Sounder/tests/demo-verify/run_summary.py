@@ -221,6 +221,21 @@ def verdict(L, mer=None):
     n = sum("Write rejected: HAS_TIME stamp" in l for l in L)
     if n:
         out.append(("WARN", "%d 'Write rejected: HAS_TIME stamp' lines (send the window to the software lane)" % n))
+    # From SoapyHoudiniSDR 0.9.0 the stamps name the converter instant: the device
+    # takes each stream's converter latency out of them, so tx_advance (the pilot
+    # seat) holds only while every stream's latency comes from the device's table.
+    # Each mode V bring-up logs both directions' records; any other source names
+    # the stream whose seat may have moved.
+    off = set()
+    for l in L:
+        m = re.search(r"\b(BS|UE) (\S+) mode V: (RX|TX)_CONVERTER_LATENCY -> (.*)$", l)
+        if m:
+            for lab, f in parse_report(m.group(4))[1].items():
+                if f.get("latency_src", "table") != "table":
+                    off.add("%s %s %s %s latency_src=%s" % (m.group(1), m.group(2), m.group(3), lab, f["latency_src"]))
+    if off:
+        out.append(("WARN", "a converter latency not from the device's table, so the pilot seat (tx_advance) may "
+                            "have moved: " + "; ".join(sorted(off))))
     return out
 
 
