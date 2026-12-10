@@ -430,13 +430,19 @@ steered, cabled):
 - **The pilot seat and `tx_advance`.** From SoapyHoudiniSDR 0.9.0 the stamps
   name the converter instant, so the converters' latencies left the loop and
   `tx_advance` fell from 198 to 3: at 3 the seat reads -2 to +3, mean +0.28, on
-  fpga 1.57 (9.95). Before 0.9.0, 198 seated the UE's
+  fpga 1.57 (9.95). What it holds now is the part outside the converters
+  (cables, filters, the detector's conventions): it does not move with
+  converter settings, rates or fpga builds while every stream's
+  `*_CONVERTER_LATENCY` line (logged at each mode V bring-up) reads
+  `latency_src=table`, so re-derive it after a change of cables or filters,
+  for the X-band chain's first run, or when a stream reads another source.
+  Before 0.9.0, 198 seated the UE's
   burst at -0.1 to -0.9 samples (9.86) and about -0.4 on fpga 1.47 and 0.7.0
   (9.91), and the BS frame dumps show its pilot and uplink slots centred, the
   32-sample zero pad intact on each side (9.86). The value moves the seat one
-  sample per sample (a sweep from 158 to 218 read +39.4 to -20.0), and a
-  converter or release change can move the seat by tens of samples (9.85), so
-  re-derive after one. Past the pad the two sides differ: at -30 and earlier
+  sample per sample (a sweep from 158 to 218 read +39.4 to -20.0), and before
+  0.9.0 a converter or release change could move the seat by tens of samples
+  (9.85). Past the pad the two sides differ: at -30 and earlier
   the BS warns "the UE burst starts at the pilot slot's edge" and its seat pins
   at about -31, the device's cut taking the head; at +30 and later it warns
   "the UE burst runs to the pilot slot's far edge" and the seat reads true,
