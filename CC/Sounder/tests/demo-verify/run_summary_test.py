@@ -9,7 +9,7 @@ def check(ok, what):
     global fails; print(("PASS " if ok else "FAIL ") + what); fails += (not ok)
 
 GOOD = [
-    "57:000100 INFOR: BS: receives only its rx slots (AP-87): TDD_RX_SLOTS active=1 epoch=91566720 stop=0 symbol",
+    "57:000100 INFOR: BS: receives only its rx slots (AP-87): TDD_RX_SLOTS active=1,epoch=91566720,stop=0,symbol_ticks=61440,symbols_per_frame=20,rx_symbols=s2+s3",
     "57:004619 INFOR: BS 192.168.10.22: RX read check: 507470 stamped reads, 402636 on the count, 104834 after a gap "
     "(0 samples lost in rx slots, 128820113280 the schedule's gaps), 0 out of order, 0 time jumps",
     "57:004621 INFOR: BS 192.168.10.22: AP-87 slot check: 507470 reads, 25763909760 samples, 0 of them outside the rx "
@@ -150,7 +150,7 @@ check(K2.get("preflight new FAIL TX1:late=11") == 2 and all(not k.endswith(" ") 
       "one alarm counts under one key whatever follows it (mutation: keep the space before a pipe): %s" % dict(K2))
 STEER = [
     "  steer.max_push = 2  [default]",
-    "37:958398 INFOR: Clock steering [0]: ON: CLOCK_ADJ holdover=1 man_dac=408 rb_dac=408 pll1_locked=0 ref=calibrated",
+    "37:958398 INFOR: Clock steering [0]: ON: CLOCK_ADJ holdover=1,man_dac=408,rb_dac=408,pll1_locked=0,ref=calibrated,cal_dac=408,offset=0",
     "58:429807 INFOR: Clock steering [0]: tracked eps -0.1951 ppm averaged over 20 s -> push -1: landed at 407, offset -1",
     "80:992399 INFOR: Clock steering [0]: tracked eps +0.1597 ppm averaged over 20 s -> push +1: landed at 408, offset +0",
     "32:165260 INFOR: Clock steering [0]: released to the calibrated hold after 2 push(es), offset was 0 counts"]
