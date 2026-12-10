@@ -19,7 +19,7 @@ ANSI = re.compile(r"\x1b\[[0-9;]*m")
 LINK_HEALTH = re.compile(r"\b(UE|BS) \S+ link health: .*")
 TX_INCREMENT = re.compile(r"(tx\d\.\w+) \+(\d+)")
 CNS_SUMMARY = re.compile(r"\((\d+) datagrams, (\d+) low\)")
-ALARM_ITEM = re.compile(r"((?:tx|rx)\d\.\w+ \+\d+|(?:egress|host)\.\w+ \+\d+|preflight new FAIL [^|;]+"
+ALARM_ITEM = re.compile(r"((?:tx|rx)\d\.\w+ \+\d+|(?:egress|host|link|ingress)\.\w+ \+\d+|preflight new FAIL [^|;]+"
                         r"|PL reloaded(?= \()"
                         r"|(?:rx|tx)_\w+ \+[1-9]\d*)")
 

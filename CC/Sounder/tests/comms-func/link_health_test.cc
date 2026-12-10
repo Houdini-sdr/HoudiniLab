@@ -86,6 +86,32 @@ int main(int argc, char** argv) {
           "the summary counts each class and names an unread verdict (mutations: the whole verdict line logged; an "
           "empty read shown as ok)");
   }
+  {  // AP-139: the link's losses and RS-FEC codewords, the ingress drops (HOUDINI_PROTOCOL 2.7)
+    FakeNode p;  // a build serving neither key: the fake throws for it
+    LinkHealth plain(p.read(), "bs", p.clock());
+    check(plain.check().alarms().empty(),
+          "a build without LINK_STATUS or INGRESS_STATUS reads as no link counters, not a stopped monitor (mutation: "
+          "the new keys read unguarded, the fake's throw ending the check)");
+    FakeNode n;
+    n.keys["LINK_STATUS"] = "up=1,aligned=1,rx_status=1,rx_local_fault=0,rx_remote_fault=0,received_local_fault=0,hi_ber=0,tx_local_fault=0,core_reset=0,state=up,rx_done=1,cdr_lock=0+1+2+3,events=4294967295,rsfec_corrected=4294967295,rsfec_uncorrected=5,reserved=0x00000000";  // link_up, rsfec_uncorrected 5
+    n.keys["INGRESS_STATUS"] = "full=1,bad=0,other=18446744073709551615";  // ingress_counting
+    n.keys["LINK_FALL"] = "valid=1,at_fall=aligned,seen=none,am_lock=none,hi_ser=0,block_lock=none,pv_resets=0,align_timeouts=0,absorbed=0,gt_root=0,outage_us=7,age_ms=1,reserved=0x40000000";  // link_fall_reserved
+    LinkHealth h(n.read(), "bs", n.clock());
+    const bool quiet = h.check().alarms().empty();
+    n.keys["LINK_STATUS"] = replaceAll(replaceAll(n.keys["LINK_STATUS"], "events=4294967295", "events=0"),
+                                       "rsfec_uncorrected=5", "rsfec_uncorrected=40");
+    check(quiet && eq(h.check().alarms(), {"link.events +1", "link fall: valid=1,at_fall=aligned,seen=none,am_lock=none,hi_ser=0,block_lock=none,pv_resets=0,align_timeouts=0,absorbed=0,gt_root=0,outage_us=7,age_ms=1,reserved=0x40000000"}),
+          "standing counts are a baseline; a loss across the 32-bit wrap is +1 and names its LINK_FALL, and the "
+          "window's RS-FEC rise is not judged (mutations: events 64-bit, its wrap read as a PL reload; RS-FEC judged "
+          "in a loss window; LINK_FALL not read)");
+    n.keys["LINK_STATUS"] = replaceAll(n.keys["LINK_STATUS"], "rsfec_uncorrected=40", "rsfec_uncorrected=43");
+    n.keys["INGRESS_STATUS"] = replaceAll(replaceAll(n.keys["INGRESS_STATUS"], "full=1", "full=4"),
+                                          "other=18446744073709551615", "other=9");
+    const auto a = h.check();
+    check(eq(a.alarms(), {"ingress.full +3", "link.rsfec_uncorrected +3"}) && a.link_fall.empty(),
+          "with no loss, an uncorrected rise and an ingress full drop alarm and no fall is read; 'other' (ARP, the "
+          "host's neighbor probes) is not an alarm (mutations: RS-FEC never judged; 'other' collected)");
+  }
   {  // RX gated is 32 bits from 0.9.0 (report_schema.json: wrap32)
     check(counterIncreases({{"rx0.gated", 4294967295ULL}}, {{"rx0.gated", 1}}) == Counters{{"rx0.gated", 2}} &&
               plReload({{"rx0.gated", 4294967295ULL}}, {{"rx0.gated", 1}}).empty(),
@@ -335,7 +361,7 @@ int main(int argc, char** argv) {
   {  // the driver's own renders
     if (argc > 1) {
       auto keys = loadFixture(argv[1]);
-      check(keys.size() == 7, "the fixture has its 7 keys");
+      check(keys.size() == 9, "the fixture has its 9 keys");
       Read rd = [&keys](const std::string& k) { return keys.count(k) != 0u ? keys.at(k) : std::string(); };
       const auto g = collectCounters(rd);
       check(g.at("tx0.late") == 1 && g.at("tx1.late") == 101 && g.at("tx1.malformed") == 110 &&
@@ -347,6 +373,10 @@ int main(int argc, char** argv) {
       check(g.at("egress.drop_p3") == 4294967296ULL && g.at("egress.marked") == 18446744073709551615ULL &&
                 g.at("egress.stalls") == 5 && g.at("egress.link_down") == 4294967294ULL,
             "the golden render: the egress counts whole, the 64-bit ceiling included (mutation: a signed parse)");
+      check(g.at("link.events") == 4294967295ULL && g.at("link.rsfec_uncorrected") == 0 && g.at("ingress.full") == 1 &&
+                g.at("ingress.bad") == 0 && g.count("link.rsfec_corrected") == 0 && g.count("ingress.other") == 0,
+            "the golden render: the link's events and uncorrected codewords and the ingress full and bad drops, not "
+            "the corrected codewords (margin, not an alarm) or the other drops");
       check(g.count("host.tdd_straddle_ch0") == 1 && g.count("host.eob_recloses_ch1") == 1 &&
                 g.count("host.tdd_drop_ch0") == 0 && g.count("host.rxq_ovfl") == 0 &&
                 g.count("host.anchor_rejects_ch1") == 0 && g.count("host.ring_bytes_ch0") == 0,

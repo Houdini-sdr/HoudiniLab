@@ -198,9 +198,9 @@ inline CounterKind counterKind(const std::string& name) {
     if (field == txClockAborts()) return CounterKind::kDevice32;
     return CounterKind::kDevice64;
   }
-  if (name == "egress.stalls") return CounterKind::kDevice32;
+  if (name == "egress.stalls" || name == "link.events") return CounterKind::kDevice32;
   if (name.rfind("rx", 0) == 0 && field == "gated") return CounterKind::kDevice32;  // 32-bit from 0.9.0, read live
-  return CounterKind::kDevice64;  // the RX bank's aborts and the egress drop, marked and link_down counts
+  return CounterKind::kDevice64;  // the RX bank's aborts, the egress drop, marked and link_down counts, the link's uncorrected codewords and the ingress drops
 }
 inline const std::vector<std::string>& rxAlarmFields() {
   static const std::vector<std::string> f = {"gated", "aborts"};
@@ -253,6 +253,23 @@ inline Counters collectCounters(const Read& read, HostRead* host_read = nullptr)
     }
   }
   for (const auto& kv : parseEgressStatus(read("EGRESS_STATUS"))) out["egress." + kv.first] = kv.second;
+  // AP-139: the 100G link's losses and uncorrected codewords, and the ingress
+  // drops (HOUDINI_PROTOCOL 2.7). A key this build does not serve reads as
+  // nothing rather than stopping the monitor.
+  const auto optional = [&read](const char* key) {
+    try {
+      return read(key);
+    } catch (const std::exception&) {
+      return std::string();
+    }
+  };
+  const report::Report link = report::parse(optional("LINK_STATUS"));
+  const report::Report ingress = report::parse(optional("INGRESS_STATUS"));
+  unsigned long long n = 0;
+  for (const char* f : {"events", "rsfec_uncorrected"})
+    if (detail::parseCount(link.get(f), n)) out[std::string("link.") + f] = n;
+  for (const char* f : {"full", "bad"})
+    if (detail::parseCount(ingress.get(f), n)) out[std::string("ingress.") + f] = n;
   return out;
 }
 
@@ -300,6 +317,9 @@ inline Counters counterIncreases(const Counters& prev, const Counters& cur) {
     }
     if (d > 0) out[kv.first] = d;
   }
+  // A window with a link loss in it is not judged for the RS-FEC counts: a
+  // bring-up's re-convergence counts there (HOUDINI_PROTOCOL 2.7).
+  if (out.count("link.events") != 0u) out.erase("link.rsfec_uncorrected");
   return out;
 }
 
@@ -353,12 +373,14 @@ struct Report {
   Counters increases;
   std::string pl_reload;  ///< plReload's '<name> <before> -> <after>', "" when the PL was not reloaded
   std::vector<std::string> new_failures;
+  std::string link_fall;  ///< LINK_FALL, read when link.events rose ("" otherwise)
 
   std::vector<std::string> alarms() const {
     std::vector<std::string> out;
     if (!pl_reload.empty()) out.push_back("PL reloaded (" + pl_reload + ")");
     for (const auto& kv : increases) out.push_back(kv.first + " +" + std::to_string(kv.second));
     for (const auto& i : new_failures) out.push_back("preflight new FAIL " + i);
+    if (!link_fall.empty()) out.push_back("link fall: " + link_fall);
     return out;
   }
   std::string line() const {
@@ -420,6 +442,13 @@ class LinkHealth {
     first_ = false;
     r.pl_reload = plReload(prev_, cur);
     r.increases = counterIncreases(prev_, cur);
+    if (r.increases.count("link.events") != 0u) {
+      try {
+        r.link_fall = report::detail::trim(read_("LINK_FALL"));
+      } catch (const std::exception& e) {
+        r.link_fall = std::string("unreadable (") + e.what() + ")";
+      }
+    }
     prev_ = carryCounters(prev_, cur, host_read);
     prev_irq_ = ir;
     prev_t_ = t;

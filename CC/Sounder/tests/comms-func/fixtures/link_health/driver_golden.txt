@@ -18,3 +18,7 @@ RX_HOST_STATUS=rxq_ovfl=0,ring_ovfl=0,tdd_drop=0,tdd_straddle=0,seq_lost=0,tdd_s
 RFDC_PREFLIGHT=verdict: result=ok;i0:class=known,at=dac0.0,what=fifo_ovr,went_back=none,value=none,interp=none,decim=none,vld=none,real=none,i=none,q=none,mode=none,rate_hz=none,backoff_s=none;i1:class=suppressed,at=adc0.0,what=ovr_range,went_back=none,value=none,interp=none,decim=none,vld=none,real=none,i=none,q=none,mode=none,rate_hz=46600,backoff_s=8
 # no golden row: the key is a bare count
 RFDC_INTR_FIRE_COUNT=4
+# link_up
+LINK_STATUS=up=1,aligned=1,rx_status=1,rx_local_fault=0,rx_remote_fault=0,received_local_fault=0,hi_ber=0,tx_local_fault=0,core_reset=0,state=up,rx_done=1,cdr_lock=0+1+2+3,events=4294967295,rsfec_corrected=4294967295,rsfec_uncorrected=0,reserved=0x00000000
+# ingress_counting
+INGRESS_STATUS=full=1,bad=0,other=18446744073709551615
