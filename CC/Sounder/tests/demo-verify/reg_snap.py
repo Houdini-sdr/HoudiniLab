@@ -6,8 +6,9 @@ reg_snap.py <label> <node address> [<node address> ...] [--port 55132] [--soapy-
 Each RX channel's bank through RX_BANK_STATUS: aborts (the timed starts the
 bus late-aborted: must not move), hwm (the FIFO's high-water mark) and gated
 (stays as it was for a continuous arm), with the fail-stop state beside them.
-The two counts are 64-bit, counted from the gateware load and never cleared,
-so a run's count is the difference of its two readings. TDD_STAT (state,
+Both counts run from the gateware load and are never cleared, so a run's count
+is the difference of its two readings: aborts is 64-bit, gated 32-bit from
+SoapyHoudiniSDR 0.9.0 (it wraps: difference it mod 2^32). TDD_STAT (state,
 epoch_late, gates_held, edge_late) is read through its setting too. Every read
 is a setting, which the device resolves on its own register map: no register
 offset is written here, since an offset from another map reads some other
@@ -18,6 +19,10 @@ read the registers raw.
 """
 import argparse
 import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "csi_gui"))
+from houdini_report import parse_report  # noqa: E402  the reports' one reader
 
 ap = argparse.ArgumentParser(usage=__doc__.split("\n")[2])
 ap.add_argument("label")
@@ -38,16 +43,15 @@ for ip in args.nodes:
     try:
         raw = sdr.readSetting("RX_BANK_STATUS")
         banks = []
-        for group in raw.split(";"):
-            ch, _, body = group.partition(":")
-            f = dict(t.split("=", 1) for t in body.split(",") if "=" in t)
+        _, groups = parse_report(raw)
+        for ch, f in groups.items():
             missing = [k for k in ("aborts", "hwm", "gated", "halted", "stop") if k not in f]
             if not ch.startswith("ch") or missing:
                 raise SystemExit("%s %s: RX_BANK_STATUS is not the per-channel form this tool reads (%r)"
                                  % (args.label, ip, raw))
             banks.append("rx%s abort=%s hwm=%s gated=%s halted=%s stop=%s"
                          % (ch[2:], f["aborts"], f["hwm"], f["gated"], f["halted"], f["stop"]))
-        st = dict(t.split("=", 1) for t in sdr.readSetting("TDD_STAT").split() if "=" in t)
+        st = parse_report(sdr.readSetting("TDD_STAT"))[0]
         print("%s %s: %s | TDD_STAT state %s, epoch_late %s, gates_held %s, edge_late %s"
               % (args.label, ip, "; ".join(banks), st.get("state"), st.get("epoch_late"), st.get("gates_held"),
                  st.get("edge_late")))
