@@ -8,14 +8,26 @@
 // two it must not collect are not (rsfec_corrected, other).
 //
 //   link_counters_probe <node address> [<port, default 55132>]
+//   link_counters_probe <node address> watch <seconds>
+//
+// The watch form is the positive control for a link loss: after the reads it
+// takes the monitor's baseline and checks every 2 s for <seconds>, printing
+// each check, while someone pulls the node's 100G cable and plugs it back. It
+// passes when exactly one check carries "link.events +1" with a "link fall:"
+// record, no check carries another counter (the RS-FEC counts are not judged
+// in a loss window), and the link reads up=1 at the end. Run it with no stream
+// on the node: a stall while the link is down can wedge the egress.
 //
 // Build on the rig host from CC/Sounder (the venv carries SoapySDR):
 //   g++ -std=c++17 -Iinclude -I$VIRTUAL_ENV/include -L$VIRTUAL_ENV/lib
 //     probes/ap143-link-counters/link_counters_probe.cc -lSoapySDR -o <out>
 #include <SoapySDR/Device.hpp>
 
+#include <chrono>
 #include <cstdio>
+#include <ctime>
 #include <string>
+#include <thread>
 
 #include "houdini/link_health.h"
 
@@ -25,7 +37,9 @@ int main(int argc, char** argv) {
     return 2;
   }
   const std::string ip = argv[1];
-  const std::string port = argc > 2 ? argv[2] : "55132";
+  const bool watch = argc > 3 && std::string(argv[2]) == "watch";
+  const int watch_s = watch ? std::stoi(argv[3]) : 0;
+  const std::string port = !watch && argc > 2 ? argv[2] : "55132";
   SoapySDR::Kwargs args = {{"driver", "houdinisdr"},
                            {"remote", "tcp://" + ip + ":" + port},
                            {"remote:driver", "houdinisdr-device"},
@@ -49,6 +63,31 @@ int main(int argc, char** argv) {
                 have ? "PASS" : "FAIL");
     std::printf("%s  and not rsfec_corrected or ingress other\n", none_extra ? "PASS" : "FAIL");
     rc = have && none_extra ? 0 : 1;
+    if (watch && rc == 0) {
+      houdini::health::LinkHealth h([dev](const std::string& k) { return dev->readSetting(k); }, "probe " + ip);
+      int falls = 0, others = 0;
+      for (int t = 0; t < watch_s; t += 2) {
+        std::this_thread::sleep_for(std::chrono::seconds(2));
+        const auto r = h.check();
+        const std::time_t now = std::time(nullptr);
+        char hms[16];
+        std::strftime(hms, sizeof hms, "%H:%M:%S", std::gmtime(&now));
+        const std::string st = houdini::report::parse(dev->readSetting("LINK_STATUS")).get("state");
+        std::printf("%s link %-7s %s\n", hms, st.c_str(), r.line().c_str());
+        std::fflush(stdout);
+        const bool fell = r.increases.count("link.events") == 1 && r.increases.at("link.events") == 1 &&
+                          !r.link_fall.empty();
+        falls += fell ? 1 : 0;
+        others += static_cast<int>(r.increases.size()) - (fell ? 1 : 0) + (r.pl_reload.empty() ? 0 : 1);
+      }
+      const bool up = houdini::report::parse(dev->readSetting("LINK_STATUS")).get("up") == "1";
+      std::printf("%s  exactly one check reports link.events +1 with its LINK_FALL record (%d)\n",
+                  falls == 1 ? "PASS" : "FAIL", falls);
+      std::printf("%s  no other counter rose and no PL reload was read (%d)\n", others == 0 ? "PASS" : "FAIL",
+                  others);
+      std::printf("%s  the link reads up=1 at the end\n", up ? "PASS" : "FAIL");
+      rc = falls == 1 && others == 0 && up ? 0 : 1;
+    }
   } catch (const std::exception& e) {
     std::printf("FAIL  the probe threw: %s\n", e.what());
   }
