@@ -16,6 +16,13 @@ Running one:
 - `run_pad_campaign.sh` finds its checkout from its own location, two levels
   up, which is now `tests/`: give `SOUNDER_DIR` explicitly.
 - The rest import only each other (all here) or SoapySDR and numpy.
+- The probes that read the radio's status reports (`TDD_ARM`, `TDD_STAT`,
+  `CLOCK_ADJ`: `bs_rx_timestamp_verify.py`, `map_scan.py`,
+  `two_node_beacon_arrival.py`, `tdd_arm_experiment.py`, `clock_steer_cal.py`,
+  `clock_steer_loop.py`, `ue_init_walk.py`, `bs_init_walk.py`) split them on
+  blanks, the form before SoapyHoudiniSDR 0.9.0. On a 0.9.0 radio they raise
+  or misread; the current readers are `csi_gui/houdini_report.py` and
+  `include/houdini/report.h`.
 
 The beacon-shape sweep (`run_shape_campaign.sh`, with `gate_summary.py` and
 `shape_campaign_summary.py`) stays at the top level: the walkthrough's sync
