@@ -459,13 +459,15 @@ steered, cabled):
 - **Late UE TX in the minute after the hourly update check.** The rig host's
   DGX Dashboard (`dgx-dashboard-admin`) checks for updates every hour, at the
   minute and second of the rig host's boot (hh:26:39 on the boot of 9.84 to
-  9.91; `systemctl show -p ActiveEnterTimestamp dgx-dashboard-admin` gives
-  it): `apt
+  9.91, hh:00:30 on the boot of 9.95 and 9.96; `systemctl show -p
+  ActiveEnterTimestamp dgx-dashboard-admin` gives it): `apt
   update`, `apt list --upgradable`, `apt dist-upgrade -s`, then about fifteen
   `mstflint` queries of the ConnectX data NIC and `nvidia-smi` over the next
   minute. Every late-TX burst of 9.85 and 9.86 fell inside that minute, while
   the queries ran, and none outside it (in 9.86's hour run each late window
-  held an `mstflint` start); so did two of 9.84's three. A link-health
+  held an `mstflint` start); so did two of 9.84's three, and both of 9.96's
+  (on fpga 1.57 and 0.9.0, 1.5 to 2 min after the firing, none in about 45
+  min of the demo config outside it). A link-health
   WARN on the UE's TX in the minute after the firing is this, not the radios. Stopping the service
   for a demo (`sudo systemctl stop dgx-dashboard-admin`, the owner's call)
   should remove it; that is not measured yet.
@@ -565,6 +567,17 @@ quarter of the beacons to nearby emitters (`DEMO_VERIFICATION.md` 9.62 to
 
 ### A8c. Demo day: bring-up at the venue (in order)
 
+**The day before: an automated rehearsal.** With the dashboard up (step 4),
+`python3 tests/demo-verify/dashboard_rehearsal.py --run-s 180 --again-s 60`
+presses the page's buttons through its own API, as an operator would: Check,
+Start, Stop, then Start again after the Stop. Each step prints a PASS or FAIL
+line: the sounder running on its first attempt, every antenna card updating,
+an MER after the warm-up, the client's sync on the page, nothing left running
+after Stop. Then stop the dashboard and run `two_node_kit.sh pre` and `demo`
+(`tests/demo-verify/two_node_kit.sh`, its head gives the arguments; `CONF_FILE`
+runs it on the 48 MHz fallback) for the 600 s run and the packet gate's counts.
+`run_summary.py` reads each Start's log in the dashboard's log directory.
+
 **The demo build:** develop in
 `~/repos/HoudiniLab-rxwin` (the X-band at 270 RB beside the sub-6 at 133 RB,
 steered, the BS receiving only its rx slots): cabled, config
@@ -608,7 +621,10 @@ lacks (A1), so here steps 3 and 4 run by hand.
 
    Ready, no egress FAIL on either node (an egress WARN on a stall count is
    history, see the caveats), the stacks match (A3 says which
-   `plugin build` WARNs to expect). A stack FAIL reading
+   `plugin build` WARNs to expect). A `teardown` WARN naming the host
+   examples' release means the rig host's SoapyHoudiniSDR checkout is older
+   than the radios' release: pass `--examples <a checkout of that
+   release>/host/examples` to this check and to `demo_dashboard.sh` (step 4). A stack FAIL reading
    `SoapyRPCUnpacker::recv() TIMEOUT` is a slow first open after a server
    restart: run it again (twice in a row has happened, 9.70). An egress FAIL
    needs that node's PL reload or reboot.
