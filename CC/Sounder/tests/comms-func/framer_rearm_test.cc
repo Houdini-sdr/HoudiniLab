@@ -83,7 +83,7 @@ class FakeDevice : public SoapySDR::Device {
           "malformed=0,cancels=0,flushed=0,clock_aborts=0";
       return "ch0:" + bank + ";ch1:" + bank;
     }
-    return key == "TDD_ARM" ? "accepted=1 epoch=5000" : "";
+    return key == "TDD_ARM" ? "epoch=5000,stop=0,state=armed,accepted=1" : "";
   }
 };
 

@@ -52,6 +52,7 @@
 #include <string>
 #include <system_error>
 
+#include "houdini/report.h"
 #include "sync/sync_config.h"
 
 namespace houdini {
@@ -133,20 +134,11 @@ class ClockSteer {
   bool started_ = false;
 };
 
-/// One field of a CLOCK_ADJ read ("holdover=1 man_dac=408 rb_dac=408
-/// pll1_locked=1 ref=calibrated cal_dac=408 offset=0"), by its whole name;
+/// One field of a CLOCK_ADJ read ("holdover=1,man_dac=408,rb_dac=408,
+/// pll1_locked=1,ref=calibrated,cal_dac=408,offset=0"), by its whole name;
 /// "" when absent.
 inline std::string clockAdjField(const std::string& st, const std::string& key) {
-  const std::string k = key + "=";
-  size_t p = 0;
-  while ((p = st.find(k, p)) != std::string::npos) {
-    if (p == 0 || st[p - 1] == ' ') {
-      const size_t e = st.find(' ', p);
-      return st.substr(p + k.size(), (e == std::string::npos ? st.size() : e) - p - k.size());
-    }
-    ++p;
-  }
-  return "";
+  return houdini::report::parse(st).get(key);
 }
 
 /// A whole non-negative decimal field, or -1.

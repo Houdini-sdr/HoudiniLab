@@ -66,7 +66,7 @@ int main() {
     ue.tdd = cfg.ue_tdd_pilot();
 
     // Packets that tile the 61440-tick slot: 1920 samples, 32 per RX slot, and
-    // HOUDINI_MTU 1920 x 4 + 58 = 7738 (the config's _status names 7738).
+    // HOUDINI_MTU 1920 x 4 + 62 = 7742 (0.9.0 stream header).
     check(cfg.samps_per_slot() == 61440 && bs.packet_samples == 1920,
           "the demo slot is 61440 samples and its tiled packet 1920 (mutation: bsPacket falling back to 0)");
     const auto da = RadioHoudini::deviceArgs(bs);
@@ -75,7 +75,7 @@ int main() {
                                       {"remote:driver", "houdinisdr-device"},
                                       {"remote:type", "houdinisdr"},
                                       {"timeout", "3000000"},
-                                      {"remote:HOUDINI_MTU", "7738"}};
+                                      {"remote:HOUDINI_MTU", "7742"}};
     check(da == want_da, "deviceArgs for the demo BS: " + show(da) +
                              " (mutation: the HOUDINI_MTU kwarg dropped, so the device keeps 2032-sample packets that "
                              "do not tile the slot; or the SH-442 3 s timeout reverted to 1 s)");
@@ -83,7 +83,7 @@ int main() {
     dflt.packet_samples = 0;
     check(RadioHoudini::deviceArgs(dflt).count("remote:HOUDINI_MTU") == 0,
           "no tiled packet: no HOUDINI_MTU, the device's default (mutation: the packet_samples > 0 guard dropped, "
-          "asking for a 58-byte MTU)");
+          "asking for a 62-byte MTU)");
 
     // RX: the BS opens A and C as one combined stream, the UE opens A alone;
     // neither names a port, the driver binds each channel's fixed one (SH-425).

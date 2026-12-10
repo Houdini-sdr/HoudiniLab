@@ -57,6 +57,16 @@ inline std::string rxBits(const std::string& pattern) {
   return r;
 }
 
+/// The rx slots of an rxBits string as the device names them in TDD_RX_SLOTS
+/// from 0.9.0 (`rx_symbols=s1+s2`): `s<k>` for each '1', '+'-joined, `none`
+/// with none.
+inline std::string rxSymbols(const std::string& bits) {
+  std::string out;
+  for (size_t s = 0; s < bits.size(); ++s)
+    if (bits[s] == '1') out += (out.empty() ? "s" : "+s") + std::to_string(s);
+  return out.empty() ? std::string("none") : out;
+}
+
 /// Where a tick (one per sample) sits on the grid of an armed schedule: the
 /// absolute frame since the epoch (floor, so a tick before the epoch is frame
 /// -1), the slot in that frame and the offset into it.

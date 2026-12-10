@@ -19,8 +19,8 @@ int main() {
         "the demo slot (61440) tiles as 32 packets of 1920 (mutation: a non-divisor, e.g. 2032)");
   check(122880 % s == 0 && 122880 / s == 64,
         "the same packet tiles the TX slot at the 2x TX rate (64 per 122880) (mutation: a divisor of the RX slot only)");
-  check(rp::mtuFor(1920) == 7738 && rp::deviceSamples(rp::mtuFor(1920)) == 1920,
-        "MTU 7738 makes the device derive exactly 1920 (mutation: mtuFor off by the header)");
+  check(rp::mtuFor(1920) == 7742 && rp::deviceSamples(rp::mtuFor(1920)) == 1920,
+        "MTU 7742 makes the device derive exactly 1920 (mutation: mtuFor off by the header)");
   check(rp::samplesForSlot(4096) == 1024 && rp::samplesForSlot(0) == 0 && rp::samplesForSlot(61441) == 0,
         "a power-of-two slot gets 1024, since 2048 exceeds the MTU (mutation: the MTU cap dropped); no divisor gives 0 (mutation: no divisibility check)");
   check(rp::tiledPacketOrDefault(61440) == 1920 && rp::tiledPacketOrDefault(4096) == 0,

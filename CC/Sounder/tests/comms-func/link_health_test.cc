@@ -38,11 +38,11 @@ struct FakeNode {
        "smiss=0,aclose=0,parked=0,late_seen=0,efault=0,played=9,clear_drops=0,clear_busy=0,tick=100:130,"
        "malformed=0,cancels=0,flushed=0,clock_aborts=0"},
       {"RX_BANK_STATUS", "ch0:gated=0,aborts=0,hwm=12,halted=0,stop=none"},
-      {"TX_HOST_STATUS", "eob_recloses=0 eob_recloses_ch0=0"},
-      {"RX_HOST_STATUS", "rxq_ovfl=0 rxq_ovfl_ch0=0 ring_ovfl=0 ring_ovfl_ch0=0"},
-      {"EGRESS_STATUS", "drop=p0:0,p1:0,p2:0,p3:0;stalls=0;marked=0;link_down=0"},
+      {"TX_HOST_STATUS", "eob_recloses=0;ch0:eob_recloses=0"},
+      {"RX_HOST_STATUS", "rxq_ovfl=0,ring_ovfl=0;ch0:rxq_ovfl=0,ring_ovfl=0"},
+      {"EGRESS_STATUS", "stalls=0,marked=0,link_down=0;p0:egress_drop=0;p1:egress_drop=0;p2:egress_drop=0;p3:egress_drop=0"},
       {"RFDC_INTR_FIRE_COUNT", "1000"},
-      {"RFDC_PREFLIGHT", "ok known DAC0.0:FIFO_OVR(HS-207)\ndetail"}};
+      {"RFDC_PREFLIGHT", "verdict: result=ok;i0:class=known,at=dac0.0,what=fifo_ovr\ndetail: irq_fires=0,handled=0"}};
   double t = 0.0;
   Read read() { return [this](const std::string& k) { return keys.at(k); }; }
   std::function<double()> clock() { return [this] { return t += 5.0; }; }
@@ -65,17 +65,22 @@ std::map<std::string, std::string> loadFixture(const char* path) {
 
 int main(int argc, char** argv) {
   {  // the parsers
-    const auto g = parseEgressStatus("drop=p0:3,p1:0,p2:0,p3:4294967296;stalls=2;marked=18446744073709551615;link_down=7");
+    const auto g = parseEgressStatus("stalls=2,marked=18446744073709551615,link_down=7;p0:egress_drop=3;p1:egress_drop=0;p2:egress_drop=0;p3:egress_drop=4294967296");
     check(g.at("drop_p0") == 3 && g.at("drop_p3") == 4294967296ULL && g.at("marked") == 18446744073709551615ULL &&
               g.at("stalls") == 2 && g.at("link_down") == 7 && g.size() == 7 && parseEgressStatus("").empty() &&
               parseEgressStatus("junk;x").empty(),
           "egress: per-port drops beside flat counters, seven in all, a 64-bit count read whole; junk yields nothing "
           "(mutations: marked split as per-port; a signed 64-bit parse, which throws or drops the count at its "
           "ceiling)");
-    const auto f = parseFlatCounts("rxq_ovfl=2 rxq_ovfl_ch0=2 junk x=y z=-1 big=18446744073709551616");
+    const auto f = parseFlatCounts("rxq_ovfl=2,junk,x=y,z=-1,big=18446744073709551616;ch0:rxq_ovfl=2");
     check(f.size() == 2 && f.at("rxq_ovfl") == 2 && f.at("rxq_ovfl_ch0") == 2,
           "flat counts skip malformed tokens and a value past 64 bits (mutations: a non-digit value accepted; the "
           "overflow guard dropped, which wraps 2^64 to 0)");
+  }
+  {  // RX gated is 32 bits from 0.9.0 (report_schema.json: wrap32)
+    check(counterIncreases({{"rx0.gated", 4294967295ULL}}, {{"rx0.gated", 1}}) == Counters{{"rx0.gated", 2}} &&
+              plReload({{"rx0.gated", 4294967295ULL}}, {{"rx0.gated", 1}}).empty(),
+          "an RX gated wrap is a rise of 2, not a PL reload (mutation: rx gated left 64-bit)");
   }
   {  // 2.7 "A fall": a host counter that fell was cleared; a device counter never clears
     check(counterIncreases({{"rx0.gated", 1}, {"host.rxq_ovfl_ch0", 5}, {"egress.drop_p0", 9}},
@@ -133,25 +138,24 @@ int main(int argc, char** argv) {
   }
   {  // 2.7 "Egress counters" and "No other alarm": a count standing nonzero is not an alarm
     FakeNode n;
-    n.keys["EGRESS_STATUS"] = "drop=p0:1148909,p1:0,p2:0,p3:0;stalls=4;marked=13;link_down=2";
+    n.keys["EGRESS_STATUS"] = "stalls=4,marked=13,link_down=2;p0:egress_drop=1148909;p1:egress_drop=0;p2:egress_drop=0;p3:egress_drop=0";
     LinkHealth h(n.read(), "bs", n.clock());
     check(h.check().alarms().empty(),
           "drops and stalls counted since the PL load, before the session began, are not alarms (mutation: a "
           "nonzero stalls read as stalled now)");
-    n.keys["EGRESS_STATUS"] = "drop=p0:1148912,p1:0,p2:0,p3:0;stalls=4;marked=13;link_down=5";
+    n.keys["EGRESS_STATUS"] = "stalls=4,marked=13,link_down=5;p0:egress_drop=1148912;p1:egress_drop=0;p2:egress_drop=0;p3:egress_drop=0";
     check(eq(h.check().alarms(), {"egress.drop_p0 +3", "egress.link_down +3"}),
           "new drops and frames drained with the link down each alarm by their rise (mutation: link_down not "
           "collected)");
-    n.keys["EGRESS_STATUS"] = "drop=p0:1148912,p1:0,p2:0,p3:0;stalls=5;marked=13;link_down=5";
+    n.keys["EGRESS_STATUS"] = "stalls=5,marked=13,link_down=5;p0:egress_drop=1148912;p1:egress_drop=0;p2:egress_drop=0;p3:egress_drop=0";
     check(eq(h.check().alarms(), {"egress.stalls +1"}) && h.check().alarms().empty(),
           "a new stall alarms once, by the stalls count's rise, and then stands (mutation: stalls not collected, "
           "the retired stall_seen read instead)");
   }
   {  // 2.7 "Host fields come from the per-stream keys, never the totals"
     FakeNode c;
-    c.keys["TX_HOST_STATUS"] = "eob_recloses=4 eob_recloses_ch0=1 eob_recloses_ch1=3 cold_releases_ch0=0 "
-                               "cold_window_ms_ch0=inf rate_ppm_ch0=-31.34";
-    c.keys["RX_HOST_STATUS"] = "rxq_ovfl=0 rxq_ovfl_ch0=0 tdd_drop=9 tdd_drop_ch0=9 tdd_straddle_ch2=0";
+    c.keys["TX_HOST_STATUS"] = "eob_recloses=4;ch0:eob_recloses=1,cold_releases=0,cold_window_ms=inf,rate_ppm=-31.34;ch1:eob_recloses=3";
+    c.keys["RX_HOST_STATUS"] = "rxq_ovfl=0,tdd_drop=9;ch0:rxq_ovfl=0,tdd_drop=9;ch2:tdd_straddle=0";
     const auto g = collectCounters(c.read());
     check(g.at("host.eob_recloses_ch0") == 1 && g.at("host.eob_recloses_ch1") == 3 && g.count("host.eob_recloses") == 0 &&
               g.count("host.rxq_ovfl") == 0,
@@ -161,35 +165,35 @@ int main(int argc, char** argv) {
           "tdd_straddle alarms, tdd_drop (the slot cut) and the pacer's other keys do not (mutation: the host field "
           "list changed)");
     FakeNode n;
-    n.keys["RX_HOST_STATUS"] = "rxq_ovfl=5 rxq_ovfl_ch0=2 rxq_ovfl_ch2=3";
+    n.keys["RX_HOST_STATUS"] = "rxq_ovfl=5;ch0:rxq_ovfl=2;ch2:rxq_ovfl=3";
     LinkHealth h(n.read(), "bs", n.clock());
     const bool quiet = h.check().alarms().empty();
-    n.keys["RX_HOST_STATUS"] = "rxq_ovfl=2 rxq_ovfl_ch0=2";  // ch2's stream closed: its counts leave the total
+    n.keys["RX_HOST_STATUS"] = "rxq_ovfl=2;ch0:rxq_ovfl=2";  // ch2's stream closed: its counts leave the total
     const bool closed = h.check().alarms().empty();
-    n.keys["RX_HOST_STATUS"] = "rxq_ovfl=9 rxq_ovfl_ch0=9";
+    n.keys["RX_HOST_STATUS"] = "rxq_ovfl=9;ch0:rxq_ovfl=9";
     check(quiet && closed && eq(h.check().alarms(), {"host.rxq_ovfl_ch0 +7"}),
           "a stream that closes raises nothing (the total's 5 -> 2 is not a clear), and the open stream's drops "
           "alarm by its key (mutation: the totals read, the close then reports +2)");
     // ch0 closes while ch2 streams on, then a new stream opens on ch0: its
     // key appears again and counts from zero (2.7), not from the old 2.
     FakeNode r;
-    r.keys["RX_HOST_STATUS"] = "rxq_ovfl=5 rxq_ovfl_ch0=2 rxq_ovfl_ch2=3";
+    r.keys["RX_HOST_STATUS"] = "rxq_ovfl=5;ch0:rxq_ovfl=2;ch2:rxq_ovfl=3";
     LinkHealth hr(r.read(), "bs", r.clock());
     const bool open0 = hr.check().alarms().empty();
-    r.keys["RX_HOST_STATUS"] = "rxq_ovfl=3 rxq_ovfl_ch2=3";
+    r.keys["RX_HOST_STATUS"] = "rxq_ovfl=3;ch2:rxq_ovfl=3";
     const bool closed0 = hr.check().alarms().empty();
-    r.keys["RX_HOST_STATUS"] = "rxq_ovfl=63 rxq_ovfl_ch0=60 rxq_ovfl_ch2=3";
+    r.keys["RX_HOST_STATUS"] = "rxq_ovfl=63;ch0:rxq_ovfl=60;ch2:rxq_ovfl=3";
     check(open0 && closed0 && eq(hr.check().alarms(), {"host.rxq_ovfl_ch0 +60"}),
           "a stream reopened on a channel counts from zero (mutation: the closed stream's key carried, +58)");
     // The LAST TX stream closes: the status answers with its total alone, and
     // a stream reopened on ch0 still counts from zero.
     FakeNode t;
-    t.keys["TX_HOST_STATUS"] = "eob_recloses=5 eob_recloses_ch0=5";
+    t.keys["TX_HOST_STATUS"] = "eob_recloses=5;ch0:eob_recloses=5";
     LinkHealth ht(t.read(), "ue", t.clock());
     const bool open_t = ht.check().alarms().empty();
     t.keys["TX_HOST_STATUS"] = "eob_recloses=0";
     const bool closed_t = ht.check().alarms().empty();
-    t.keys["TX_HOST_STATUS"] = "eob_recloses=7 eob_recloses_ch0=7";
+    t.keys["TX_HOST_STATUS"] = "eob_recloses=7;ch0:eob_recloses=7";
     check(open_t && closed_t && eq(ht.check().alarms(), {"host.eob_recloses_ch0 +7"}),
           "after the last stream's close a reopened stream counts from zero (mutation: a status judged answered "
           "only by its per-stream keys, the old 5 carried, +2)");
@@ -197,46 +201,49 @@ int main(int argc, char** argv) {
     LinkHealth he(e.read(), "bs", e.clock());
     e.keys["RX_HOST_STATUS"] = "";  // a failed RX read: nothing of it returned
     const bool blank = he.check().alarms().empty();
-    e.keys["RX_HOST_STATUS"] = "rxq_ovfl=0 rxq_ovfl_ch0=0 ring_ovfl=0 ring_ovfl_ch0=0";
+    e.keys["RX_HOST_STATUS"] = "rxq_ovfl=0,ring_ovfl=0;ch0:rxq_ovfl=0,ring_ovfl=0";
     check(blank && he.check().alarms().empty(),
           "an empty host read keeps its baseline, so the next full read reports nothing new (mutation: every "
           "absent host key dropped)");
   }
   {  // 2.7 "Preflight"
-    check(preflightItems("ok known DAC0.0:FIFO_OVR(HS-207)").empty() &&
-              preflightItems("FAIL ADC0.1:FIFOUSRDAT_OF,FIFOUSRDAT_UF;ADC2.1:X known DAC0.0:FIFO_OVR(HS-207)") ==
-                  std::set<std::string>{"ADC0.1:FIFOUSRDAT_OF,FIFOUSRDAT_UF", "ADC2.1:X"},
-          "preflight items: failures split from the known part (mutation: the known tail kept)");
-    check(preflightItems("FAIL A suppressed DAC0.0:FIFO_OVR(46600/s,backoff=8s)") == std::set<std::string>{"A"} &&
-              preflightItems("FAIL A;B known X suppressed Y") == std::set<std::string>{"A", "B"},
-          "a suppression is never a failure, with or without a known part (mutation: cut at ' known ' alone)");
-    check(preflightKey("TX0:late=3") == "TX0:late" && preflightKey("TX0:late=4") == preflightKey("TX0:late=3") &&
-              preflightKey("ADC2.1:X") == "ADC2.1:X",
+    check(preflightItems("verdict: result=ok;i0:class=known,at=dac0.0,what=fifo_ovr").empty() &&
+              preflightItems("verdict: result=fail;i0:class=fail,at=adc0.1,what=fifousrdat_of;i1:class=fail,at=adc0.1,what=fifousrdat_uf;i2:class=fail,at=adc2.1,what=x;i3:class=known,at=dac0.0,what=fifo_ovr") ==
+                  std::set<std::string>{"adc0.1:fifousrdat_of", "adc0.1:fifousrdat_uf", "adc2.1:x"},
+          "preflight items: the fail class only, one item per (at, what) (mutation: the known item kept)");
+    check(preflightItems("verdict: result=fail;i0:class=fail,at=tx0,what=a;i1:class=suppressed,at=dac0.0,what=fifo_ovr") == std::set<std::string>{"tx0:a"} &&
+              preflightItems("verdict: result=fail;i0:class=fail,at=tx0,what=a;i1:class=fail,at=tx1,what=b;i2:class=known,at=dac0.0,what=x;i3:class=suppressed,at=adc0.0,what=y") == std::set<std::string>{"tx0:a", "tx1:b"},
+          "a suppression is never a failure, with or without a known item (mutation: class!=known taken as fail)");
+    check(preflightItems("verdict: result=fail;i0:class=fail,at=tx0,what=went_back,went_back=late,value=3\ndetail: irq_fires=3,handled=3") == std::set<std::string>{"tx0:went_back/late=3"},
+          "a went-back item names its cause and value, and the detail line is not an item (mutation: went_back "
+          "dropped, so two causes read as one standing item)");
+    check(preflightKey("tx0:late=3") == "tx0:late" && preflightKey("tx0:late=4") == preflightKey("tx0:late=3") &&
+              preflightKey("adc2.1:x") == "adc2.1:x",
           "an item's key is its text before the first '=' (mutation: the whole text keyed)");
     FakeNode n;
-    n.keys["RFDC_PREFLIGHT"] = "FAIL ADC0.1:FIFOUSRDAT_OF,FIFOUSRDAT_UF known X\n";
+    n.keys["RFDC_PREFLIGHT"] = "verdict: result=fail;i0:class=fail,at=adc0.1,what=fifousrdat_of;i1:class=known,at=dac0.0,what=x\n";
     LinkHealth h(n.read(), "bs", n.clock());
-    check(h.startFailures() == std::set<std::string>{"ADC0.1:FIFOUSRDAT_OF,FIFOUSRDAT_UF"} &&
-              eq(h.check().alarms(), {"preflight new FAIL ADC0.1:FIFOUSRDAT_OF,FIFOUSRDAT_UF"}) &&
+    check(h.startFailures() == std::set<std::string>{"adc0.1:fifousrdat_of"} &&
+              eq(h.check().alarms(), {"preflight new FAIL adc0.1:fifousrdat_of"}) &&
               h.check().alarms().empty(),
           "a FAIL standing at the session's start alarms on the first check, then stands (mutation: the start's "
           "items taken as a silent baseline, SH-428 item 2)");
-    n.keys["RFDC_PREFLIGHT"] = "FAIL TX0:late=3;ADC0.1:FIFOUSRDAT_OF,FIFOUSRDAT_UF\n";
+    n.keys["RFDC_PREFLIGHT"] = "verdict: result=fail;i0:class=fail,at=tx0,what=late,value=3;i1:class=fail,at=adc0.1,what=fifousrdat_of\n";
     const auto a1 = h.check().alarms();
-    n.keys["RFDC_PREFLIGHT"] = "FAIL TX0:late=4;ADC0.1:FIFOUSRDAT_OF,FIFOUSRDAT_UF\n";
+    n.keys["RFDC_PREFLIGHT"] = "verdict: result=fail;i0:class=fail,at=tx0,what=late,value=4;i1:class=fail,at=adc0.1,what=fifousrdat_of\n";
     const auto a2 = h.check().alarms();
-    n.keys["RFDC_PREFLIGHT"] = "ok\n";
+    n.keys["RFDC_PREFLIGHT"] = "verdict: result=ok\n";
     const auto a3 = h.check().alarms();
-    n.keys["RFDC_PREFLIGHT"] = "FAIL TX0:late=5\n";
-    check(eq(a1, {"preflight new FAIL TX0:late=3"}) && a2.empty() && a3.empty() &&
-              eq(h.check().alarms(), {"preflight new FAIL TX0:late=5"}),
-          "TX0:late=3 then =4 is one standing item; gone and back, it alarms again (mutation: the whole text keyed, "
+    n.keys["RFDC_PREFLIGHT"] = "verdict: result=fail;i0:class=fail,at=tx0,what=late,value=5\n";
+    check(eq(a1, {"preflight new FAIL tx0:late=3"}) && a2.empty() && a3.empty() &&
+              eq(h.check().alarms(), {"preflight new FAIL tx0:late=5"}),
+          "tx0:late=3 then =4 is one standing item; gone and back, it alarms again (mutation: the whole text keyed, "
           "=4 then reads as new)");
     FakeNode g;
-    g.keys["RFDC_PREFLIGHT"] = "FAIL ADC0.1:SUBADC_DCDR\n";
+    g.keys["RFDC_PREFLIGHT"] = "verdict: result=fail;i0:class=fail,at=adc0.1,what=subadc_dcdr\n";
     LinkHealth hg(g.read(), "ue", g.clock());
-    g.keys["RFDC_PREFLIGHT"] = "ok\n";
-    check(eq(hg.check().alarms(), {"preflight new FAIL ADC0.1:SUBADC_DCDR"}),
+    g.keys["RFDC_PREFLIGHT"] = "verdict: result=ok\n";
+    check(eq(hg.check().alarms(), {"preflight new FAIL adc0.1:subadc_dcdr"}),
           "an item in the start read alarms on the first check even when it is gone by then (mutation: only the "
           "first check's own read judged)");
   }
@@ -307,13 +314,13 @@ int main(int argc, char** argv) {
     auto r = h.check();
     bool ok = r.alarms().empty() && r.line().find("clean") != std::string::npos;
     n.keys["TX_BANK_STATUS"] = replaceAll(n.keys["TX_BANK_STATUS"], "late=0", "late=4");
-    n.keys["RX_HOST_STATUS"] = "rxq_ovfl=7 rxq_ovfl_ch0=7 ring_ovfl=0 ring_ovfl_ch0=0";
+    n.keys["RX_HOST_STATUS"] = "rxq_ovfl=7,ring_ovfl=0;ch0:rxq_ovfl=7,ring_ovfl=0";
     n.keys["RFDC_INTR_FIRE_COUNT"] = "46000";
     r = h.check();
     ok = ok && eq(r.alarms(), {"host.rxq_ovfl_ch0 +7", "tx0.late +4"}) && r.irq_per_s > 0;
     ok = ok && h.check().alarms().empty();
-    n.keys["RFDC_PREFLIGHT"] = "FAIL ADC0.0:OVR_RANGE\n";
-    ok = ok && eq(h.check().alarms(), {"preflight new FAIL ADC0.0:OVR_RANGE"});
+    n.keys["RFDC_PREFLIGHT"] = "verdict: result=fail;i0:class=fail,at=adc0.0,what=ovr_range\n";
+    ok = ok && eq(h.check().alarms(), {"preflight new FAIL adc0.0:ovr_range"});
     check(ok, "clean, then a counter rise, a quiet period, a new FAIL (mutation: an alarm class dropped)");
   }
   {  // the driver's own renders

@@ -45,6 +45,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _SOUNDER = os.path.dirname(_HERE)
 sys.path.insert(0, _HERE)
 from teardown_framer import DEFAULT_EXAMPLES, roles_from_topology  # noqa: E402  one reader, not two
+from houdini_report import parse_report  # noqa: E402  the reports' one reader
 
 # The keys every node in one run must agree on: the sounder's own list
 # (include/node_version.h, kMustMatch), so the two cannot disagree about a bench.
@@ -52,11 +53,9 @@ MUST_MATCH = ("fpga_version", "fpga_commit", "fpga_board", "device_version",
               "device_build", "host_version", "host_build")
 # The oldest SoapyHoudiniSDR release this code runs on (CSI_DEMO_WALKTHROUGH
 # 2.1). The release number is a floor only: this code reads the status texts
-# of the radio's current register map (EGRESS_STATUS with its stalls count,
-# TX_BANK_STATUS without a clear count), which a 0.8.0 build from before that
-# map does not write, and the egress check names such a radio by the field it
-# lacks.
-MIN_RELEASE = (0, 8, 0)
+# in 0.9.0's one report grammar (houdini_report.py), which an older build does
+# not write, and the egress check names such a radio by the field it lacks.
+MIN_RELEASE = (0, 9, 0)
 
 
 def release_tuple(v):
@@ -374,7 +373,7 @@ def hwinfo(ip, port):
 
 
 def check_egress(rep, ip, raw, err=None):
-    # EGRESS_STATUS is 'drop=p0:N,p1:N,p2:N,p3:N;stalls=N;marked=N;link_down=N'.
+    # EGRESS_STATUS is 'stalls=N,marked=N,link_down=N;p0:egress_drop=N;p1:..' (0.9.0 on).
     # Every count runs from the gateware (PL) load and nothing else clears one:
     # not a link loss, not a core reset. So each is history, not a state: the
     # drop, marked and link_down counts standing at any value are no fault (the
@@ -388,31 +387,32 @@ def check_egress(rep, ip, raw, err=None):
         rep.add("FAIL", "egress %s" % ip, "the EGRESS_STATUS read failed (%s)" % err[:160],
                 "Run the check again; if it persists, ask whoever maintains the boards.")
         return
-    stalls = re.search(r"(?:^|;)stalls=(\d+)(?:;|$)", raw)
-    drop = re.search(r"(?:^|;)drop=([^;]*)", raw)
-    marked = re.search(r"(?:^|;)marked=(\d+)(?:;|$)", raw)
-    link_down = re.search(r"(?:^|;)link_down=(\d+)(?:;|$)", raw)
-    lacks = [f for f, g in (("drop", drop), ("stalls", stalls), ("marked", marked), ("link_down", link_down))
-             if g is None]
+    dev, groups = parse_report(raw)
+    drops = {lab: g["egress_drop"] for lab, g in groups.items() if re.fullmatch(r"p\d+", lab) and "egress_drop" in g}
+    lacks = [f for f in ("stalls", "marked", "link_down") if not dev.get(f, "").isdigit()]
+    if not drops or any(not v.isdigit() for v in drops.values()):
+        lacks.append("egress_drop")
     if lacks:
-        # The retired stall_seen names a radio from before the current register
-        # map; any other miss (an empty or cut read) may be one bad read.
+        # A radio older than SoapyHoudiniSDR 0.9.0 writes the blank- or ';'-joined
+        # forms (stall_seen= before the register map v3); any other miss (an empty
+        # or cut read) may be one bad read.
         rep.add("FAIL", "egress %s" % ip, "EGRESS_STATUS lacks %s (%s)" % (", ".join(lacks), (raw or "empty")[:120]),
-                "The radio reports the retired stall_seen: its gateware and device software are older than this "
-                "code reads. Deploy the current pair to both radios (ask whoever maintains the boards)."
-                if "stall_seen=" in raw else
+                "The radio's gateware and device software are older than this code reads (SoapyHoudiniSDR "
+                "0.9.0's report form). Deploy the current pair to both radios (ask whoever maintains the boards)."
+                if re.search(r"(?:^|;)drop=|stall_seen=", raw or "") else
                 "Run the check again; if it persists, the radio's gateware and device software are not the pair "
                 "this code reads (ask whoever maintains the boards).")
         return
-    seen = ["drop %s %s" % (port, v) for port, v in re.findall(r"(p\d+):(\d+)", drop.group(1)) if int(v)]
-    if int(marked.group(1)):
-        seen.append("marked %s" % marked.group(1))
-    if int(link_down.group(1)):
-        seen.append("link_down %s" % link_down.group(1))
+    stalls, marked, link_down = dev["stalls"], dev["marked"], dev["link_down"]
+    seen = ["drop %s %s" % (port, v) for port, v in drops.items() if int(v)]
+    if int(marked):
+        seen.append("marked %s" % marked)
+    if int(link_down):
+        seen.append("link_down %s" % link_down)
     counts = "; counts since the gateware load: %s" % ", ".join(seen) if seen else ""
-    if int(stalls.group(1)):
+    if int(stalls):
         rep.add("WARN", "egress %s" % ip, "the radio's data egress stalled %s time(s) since its gateware was loaded%s"
-                % (stalls.group(1), counts),
+                % (stalls, counts),
                 "The count is history and does not say the egress is stalled now. If a run shows no samples from "
                 "this radio although its link is up, reload its gateware (PL) or reboot it. Either way tell "
                 "whoever maintains the boards: no healthy radio counts a stall, and only a gateware reload "
@@ -439,7 +439,7 @@ def check_clock(rep, ip, port, st, root=None, err=None):
                 "Run the check again; if it persists, ask whoever maintains the boards (the read goes to the "
                 "radio's clock chip).")
         return
-    f = dict(kv.split("=", 1) for kv in st.split() if "=" in kv)
+    f = parse_report(st)[0]
     off = f.get("offset", "")
     if not st:
         rep.add("FAIL", "clock %s" % ip, "CLOCK_ADJ read back empty",

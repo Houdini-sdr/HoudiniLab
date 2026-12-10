@@ -53,11 +53,11 @@ class FakeDevice : public SoapySDR::Device {
   bool unsynced = false;         ///< channels report rfdc_mts_synced=0
   bool wrong_cal = false;        ///< every ADC block reads cal=mode2
   bool cal_missing = false;      ///< RFDC_ADC_CAL lists no block (a broken report)
-  std::string preflight = "ok known DAC0.0:FIFO_OVR(HS-207)";
+  std::string preflight = "verdict: result=ok;i0:class=known,at=dac0.0,what=fifo_ovr";
   // AP-86: the X-band front end, as the SoapyHoudiniSDR 0.4.0 plugin behaves.
   bool extpin_not_adopted = false;   ///< the board never adopts the static: STAT never shows it
   bool extpin_refused = false;       ///< the plugin refuses the front-end writes (they throw)
-  int drive_allow_off = -1;          ///< this TX channel reads drive_allow_chK=0 (guarded, no pa_ready)
+  int drive_allow_off = -1;          ///< this TX channel reads ch<K>:drive_allow=0 (guarded, no pa_ready)
   bool extpin_lost_on_setup = false; ///< setupStream resets CTRL/SRC
   bool seq_busy_stuck = false;       ///< the source walk never settles (seq_busy=1)
   bool rx_no_block = false;          ///< RX channel info without rfdc_block (a broken report)
@@ -129,22 +129,22 @@ class FakeDevice : public SoapySDR::Device {
       for (size_t i = 0; i < 4 && !cal_missing; ++i) {
         std::string m = "mode2";
         if (!wrong_cal && it != lists_.end() && it->second.count(chs[i])) m = it->second.at(chs[i]).substr(4);  // "cal=modeK"
-        s += (s.empty() ? "" : " ") + std::string(addr[i]) + ":dither=on,cal=" + m + ",cal_intent=" + m + ",dither_intent=policy";
+        s += (s.empty() ? "adc" : ";adc") + std::string(addr[i]) + ":dither=on,cal=" + m + ",cal_intent=" + m + ",dither_intent=policy";
       }
       return s;
     }
     if (key == "TDD_EXTPIN_STAT") {
-      // The fields the software lane named, mixed separators on purpose.
+      // 0.9.0's form: the device-wide fields, then one ch<N>: group per TX channel.
       const bool st = !extpin_not_adopted && val("TDD_EXTPIN_SRC").rfind("src=static", 0) == 0 &&
                       val("TDD_EXTPIN_CTRL").find("ilock=1") != std::string::npos;
       const std::string src = val("TDD_EXTPIN_SRC");
       const std::string applied = !st ? "idle" : (src.find("state=tx") != std::string::npos ? "tx" : "rx");
-      std::string s = std::string("mode=xband src_applied=") + (st ? "static" : "tdd") + " applied=" + applied +
-                      ",seq_busy=" + (seq_busy_stuck ? "1" : "0") + " drive_allow=1";
-      for (int c = 0; c < 2; ++c) s += " drive_allow_ch" + std::to_string(c) + "=" + (c == drive_allow_off ? "0" : "1");
+      std::string s = std::string("pa_ready=1,src_applied=") + (st ? "static" : "tdd") + ",applied=" + applied +
+                      ",seq_busy=" + (seq_busy_stuck ? "1" : "0") + ",drive_allow=1";
+      for (int c = 0; c < 2; ++c) s += ";ch" + std::to_string(c) + ":drive_allow=" + (c == drive_allow_off ? "0" : "1");
       return s;
     }
-    if (key == "RFDC_PREFLIGHT") return preflight + "\ndetail";
+    if (key == "RFDC_PREFLIGHT") return preflight + "\ndetail: irq_fires=0,handled=0";
     if (key == "RFDC_INTR_FIRE_COUNT") return "14032361";
     if (key == "RFDC_SNAPSHOT") return "blocks:\nADC0.0:en=1 fs=4915.200MHz";
     // Any other key reads back what was written; a key the driver does not
@@ -319,29 +319,29 @@ int main() {
     const auto r = houdini::modev::bringUp(f, bsPlan());
     const auto ps = houdini::modev::postSetupCheck(f, r);
     for (const auto& l : ps.log) std::printf("  post: %s\n", l.c_str());
-    check(ps.failures.empty() && ps.preflight.rfind("ok", 0) == 0,
+    check(ps.failures.empty() && ps.preflight.rfind("verdict: result=ok", 0) == 0,
           "post-setup: every channel synced, cal as derived, the preflight's known HS-207 item is not a failure");
     check(!has(f.calls, "RFDC_PREFLIGHT=clear"),
           "the bring-up does NOT clear the preflight (its own latches are cleared after activate, by the health baseline)");
     FakeDevice g;
-    g.preflight = "FAIL ADC0.1:FIFOUSRDAT_OF,FIFOUSRDAT_UF known DAC0.0:FIFO_OVR(HS-207)";
+    g.preflight = "verdict: result=fail;i0:class=fail,at=adc0.1,what=fifousrdat_of;i1:class=known,at=dac0.0,what=fifo_ovr";
     const auto rg = houdini::modev::bringUp(g, bsPlan());
     const auto pg = houdini::modev::postSetupCheck(g, rg);
-    check(pg.failures.size() == 1 && pg.failures[0] == "ADC0.1:FIFOUSRDAT_OF,FIFOUSRDAT_UF",
-          "post-setup: a FAIL outside the known part is collected (informational until the post-activate clear)");
-    FakeDevice h;  // SH-423: a ' suppressed ' tail with no known part (mutation: cut at ' known ' alone)
-    h.preflight = "FAIL ADC0.1:FIFOUSRDAT_OF suppressed DAC0.0:FIFO_OVR(46600/s,backoff=8s)";
+    check(pg.failures.size() == 1 && pg.failures[0] == "adc0.1:fifousrdat_of",
+          "post-setup: a fail item beside a known one is collected (informational until the post-activate clear)");
+    FakeDevice h;  // SH-423: a suppressed item beside a fail one (mutation: class!=known taken as fail)
+    h.preflight = "verdict: result=fail;i0:class=fail,at=adc0.1,what=fifousrdat_of;i1:class=suppressed,at=dac0.0,what=fifo_ovr";
     const auto rh = houdini::modev::bringUp(h, bsPlan());
     const auto ph = houdini::modev::postSetupCheck(h, rh);
-    check(ph.failures.size() == 1 && ph.failures[0] == "ADC0.1:FIFOUSRDAT_OF",
-          "post-setup: the suppressed tail is not glued onto the last FAIL item");
+    check(ph.failures.size() == 1 && ph.failures[0] == "adc0.1:fifousrdat_of",
+          "post-setup: the suppressed item is not a failure");
   }
   {
     using houdini::modev::detail::chanList;
     using houdini::modev::detail::blockField;
     const auto m = chanList(" ch0:1 ; ch2:2\n");
     check(m.size() == 2 && m.at(0) == "1" && m.at(2) == "2", "chanList trims whitespace around items (a newline, a space after ';')");
-    const std::string cal = "0.0:dither=on,cal=mode1,cal_intent=mode1 12.1:cal=mode2";
+    const std::string cal = "adc0.0:dither=on,cal=mode1,cal_intent=mode1;adc12.1:cal=mode2";
     check(blockField(cal, "0.0", "cal") == "mode1" && blockField(cal, "2.1", "cal").empty() &&
               blockField(cal, "0.0", "cal_intent") == "mode1",
           "blockField: cal= apart from cal_intent=, and '2.1' does not match inside '12.1' (a missing entry reads empty)");
@@ -433,7 +433,7 @@ int main() {
           "AP-86 UE: CTRL with the interlock, then SRC static tx, right after FORCE_IDLE and before any rate [mutations: SRC before CTRL; the pair after the converters; state rx on the UE]");
     check(orderOk(f.calls), "AP-86 UE: the converter order still holds");
     const auto ps = houdini::modev::postSetupCheck(f, r);
-    check(has(ps.log, "TDD_EXTPIN_STAT after the setups -> mode=xband src_applied=static applied=tx,seq_busy=0 drive_allow=1 drive_allow_ch0=1 drive_allow_ch1=1"),
+    check(has(ps.log, "TDD_EXTPIN_STAT after the setups -> pa_ready=1,src_applied=static,applied=tx,seq_busy=0,drive_allow=1;ch0:drive_allow=1;ch1:drive_allow=1"),
           "AP-86 post-setup: the static state re-read after the setups [mutation: the re-check dropped]");
   }
   {
@@ -484,7 +484,7 @@ int main() {
     p.xband_fe_state = "tx";
     bool threw = false;
     try { houdini::modev::bringUp(f, p); } catch (const std::runtime_error&) { threw = true; }
-    check(threw, "AP-86 UE: drive_allow_ch1=0 (its X-band TX would be blanked) throws [mutation: drive_allow not checked]");
+    check(threw, "AP-86 UE: ch1:drive_allow=0 (its X-band TX would be blanked) throws [mutation: drive_allow not checked]");
   }
   {
     FakeDevice f;
@@ -505,10 +505,6 @@ int main() {
     try { houdini::modev::bringUp(f, p); } catch (const std::invalid_argument&) { threw = true; }
     check(threw && f.calls.empty(), "AP-86: a state other than tx/rx is refused before any write");
   }
-  check(houdini::modev::detail::kvField("drive_allow=1,drive_allow_ch0=0", "drive_allow_ch0") == "0" &&
-            houdini::modev::detail::kvField("drive_allow_ch0=0 drive_allow=1", "drive_allow") == "1" &&
-            houdini::modev::detail::kvField("seq_busy=0", "seq") == "",
-        "kvField matches whole keys [mutation: a prefix match reads drive_allow_ch0 for drive_allow]");
   {
     FakeDevice f;
     f.seq_busy_stuck = true;
@@ -525,11 +521,11 @@ int main() {
     p.xband_fe_state = "rx";
     bool threw = false;
     try { houdini::modev::bringUp(f, p); } catch (const std::runtime_error&) { threw = true; }
-    check(threw, "AP-86 BS: its beacon channel not allowed to drive (drive_allow_ch0=0) throws [mutation: the BS's opened channels not checked]");
+    check(threw, "AP-86 BS: its beacon channel not allowed to drive (ch0:drive_allow=0) throws [mutation: the BS's opened channels not checked]");
   }
   std::string why_w;
-  check(!houdini::modev::detail::extpinStaticOk("src_applied=static applied=tx seq_busy=0 drive_allow_ch0=1", "rx", {0}, &why_w) &&
-            houdini::modev::detail::extpinStaticOk("src_applied=static applied=rx seq_busy=0 drive_allow_ch0=1", "rx", {0}, &why_w),
+  check(!houdini::modev::detail::extpinStaticOk("src_applied=static,applied=tx,seq_busy=0;ch0:drive_allow=1", "rx", {0}, &why_w) &&
+            houdini::modev::detail::extpinStaticOk("src_applied=static,applied=rx,seq_busy=0;ch0:drive_allow=1", "rx", {0}, &why_w),
         "AP-86: a board static in the WRONG state is refused (mutation: applied= not checked)");
   std::printf("%s: %d failure(s)\n", g_fail == 0 ? "ALL PASS" : "FAILED", g_fail);
 

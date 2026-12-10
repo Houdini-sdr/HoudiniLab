@@ -40,6 +40,8 @@
 #include <string>
 #include <vector>
 
+#include "houdini/report.h"
+
 namespace houdini {
 namespace health {
 
@@ -98,68 +100,57 @@ inline std::map<int, std::map<std::string, std::string>> parseBankStatus(const s
   return out;
 }
 
-/// TX_HOST_STATUS / RX_HOST_STATUS 'k=v k_ch0=v ..' -> {k: count}; a token
-/// without '=' or whose value is not a count of up to 64 bits is skipped.
+/// TX_HOST_STATUS / RX_HOST_STATUS 'rxq_ovfl=0,ring_ovfl=0;ch0:rxq_ovfl=0,..'
+/// -> {'rxq_ovfl': .., 'rxq_ovfl_ch0': ..}: the device-wide totals by name and
+/// each `ch<N>:` group's fields as '<name>_ch<N>'. A field whose value is not a
+/// count of up to 64 bits (an offset, `none`) is skipped.
 inline Counters parseFlatCounts(const std::string& raw) {
   Counters out;
-  std::istringstream is(raw);
-  std::string tok;
-  while (is >> tok) {
-    const auto eq = tok.find('=');
-    if (eq == std::string::npos) continue;
-    unsigned long long n = 0;
-    if (detail::parseCount(tok.substr(eq + 1), n)) out[tok.substr(0, eq)] = n;
-  }
+  const report::Report r = report::parse(raw);
+  unsigned long long n = 0;
+  for (const auto& kv : r.device)
+    if (detail::parseCount(kv.second, n)) out[kv.first] = n;
+  for (const auto& g : r.groups)
+    for (const auto& kv : g.second)
+      if (detail::parseCount(kv.second, n)) out[kv.first + "_" + g.first] = n;
   return out;
 }
 
-/// EGRESS_STATUS 'drop=p0:a,p1:b,p2:c,p3:d;stalls=s;marked=m;link_down=l' ->
-/// {'drop_p0': a, .., 'stalls': s, 'marked': m, 'link_down': l}. A group of
-/// 'p<k>:<n>' items is per port ('<group>_p<k>'), any other is flat.
+/// EGRESS_STATUS 'stalls=s,marked=m,link_down=l;p0:egress_drop=a;p1:..' ->
+/// {'stalls': s, 'marked': m, 'link_down': l, 'drop_p0': a, ..}. The per-port
+/// drop keeps the name the alarms and the log tools have always used.
 inline Counters parseEgressStatus(const std::string& raw) {
   Counters out;
-  for (const auto& group : detail::split(raw, ';')) {
-    const auto eq = group.find('=');
-    if (eq == std::string::npos) continue;
-    const std::string key = group.substr(0, eq), rest = group.substr(eq + 1);
-    const bool per_port = rest.size() > 2 && rest[0] == 'p' && std::isdigit(static_cast<unsigned char>(rest[1])) != 0 &&
-                          rest.find(':') != std::string::npos;
-    if (per_port) {
-      for (const auto& item : detail::split(rest, ',')) {
-        const auto c = item.find(':');
-        if (c == std::string::npos) continue;
-        unsigned long long n = 0;
-        if (detail::parseCount(item.substr(c + 1), n)) out[key + "_" + item.substr(0, c)] = n;
-      }
-    } else {
-      std::string g = group;
-      std::replace(g.begin(), g.end(), ',', ' ');
-      for (const auto& kv : parseFlatCounts(g)) out[kv.first] = kv.second;
-    }
-  }
+  const report::Report r = report::parse(raw);
+  unsigned long long n = 0;
+  for (const auto& kv : r.device)
+    if (detail::parseCount(kv.second, n)) out[kv.first] = n;
+  for (const auto& g : r.groups)
+    for (const auto& kv : g.second)
+      if (detail::parseCount(kv.second, n))
+        out[(kv.first == "egress_drop" ? std::string("drop") : kv.first) + "_" + g.first] = n;
   return out;
 }
 
-/// The FAIL part of an RFDC_PREFLIGHT verdict line. The grammar is
-/// 'ok' | 'FAIL <item>;..', then an optional ' known <item>;..', then an
-/// optional ' suppressed <item>;..' (SH-423's IRQ-storm backoff). Either tail
-/// may appear without the other, so the FAIL part ends at the FIRST marker:
-/// cutting at ' known ' alone glues 'suppressed ..' onto the last FAIL item.
-/// A suppression is never a failure (the masked bit keeps latching, so a real
-/// fault still reads FAIL). Returns "" for an 'ok' line.
-inline std::string preflightFailBody(const std::string& line) {
-  if (line.rfind("FAIL ", 0) != 0) return "";
-  const std::string body = line.substr(5);
-  return body.substr(0, std::min(body.find(" known "), body.find(" suppressed ")));
-}
-
-/// The FAIL items of an RFDC_PREFLIGHT verdict line ('ok ..' -> none):
-/// 'FAIL A;B known C suppressed D' -> {A, B}.
-inline std::set<std::string> preflightItems(const std::string& line) {
+/// The FAIL items of an RFDC_PREFLIGHT verdict ('verdict: result=..;i0:class=fail,
+/// at=adc0.0,what=ovr_voltage,..;i1:..', the whole read or its first line): each
+/// item of class `fail` as '<at>:<what>', with '/<went_back>' when it went back
+/// and '=<value>' when it carries one. A `known` or `suppressed` item is never a
+/// failure (a masked bit keeps latching, so a real fault still reads fail).
+inline std::set<std::string> preflightItems(const std::string& raw) {
   std::set<std::string> out;
-  const std::string body = preflightFailBody(line);
-  for (const auto& i : detail::split(body, ';'))
-    if (!i.empty()) out.insert(i);
+  const report::Report r = report::parse(report::part(raw, "verdict"));
+  for (const auto& g : r.groups) {
+    const auto get = [&g](const char* k) {
+      const auto it = g.second.find(k);
+      return it == g.second.end() ? std::string("none") : it->second;
+    };
+    if (get("class") != "fail") continue;
+    std::string item = get("at") + ":" + get("what");
+    if (get("went_back") != "none") item += "/" + get("went_back");
+    if (get("value") != "none") item += "=" + get("value");
+    out.insert(item);
+  }
   return out;
 }
 
@@ -208,7 +199,8 @@ inline CounterKind counterKind(const std::string& name) {
     return CounterKind::kDevice64;
   }
   if (name == "egress.stalls") return CounterKind::kDevice32;
-  return CounterKind::kDevice64;  // the RX bank's and the egress drop, marked and link_down counts
+  if (name.rfind("rx", 0) == 0 && field == "gated") return CounterKind::kDevice32;  // 32-bit from 0.9.0, read live
+  return CounterKind::kDevice64;  // the RX bank's aborts and the egress drop, marked and link_down counts
 }
 inline const std::vector<std::string>& rxAlarmFields() {
   static const std::vector<std::string> f = {"gated", "aborts"};

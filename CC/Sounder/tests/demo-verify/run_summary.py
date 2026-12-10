@@ -22,6 +22,8 @@ import glob, os, re, statistics as st, sys
 from collections import Counter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sounder_log import ANSI, alarm_kinds, cns_total  # noqa: E402,F401  alarm_kinds: rung_report and the test read it here too
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "csi_gui"))
+from houdini_report import parse_report  # noqa: E402  the reports' one reader
 
 # "Radio open failed (attempt k of n): <cause>" is the in-process retry of a
 # slow or refused open (8.127, 8.131; logs before it read "Radios Not Found"): a
@@ -178,7 +180,10 @@ def verdict(L, mer=None):
         if not hs:
             out.append(("FAIL", "BS: no RX_HOST_STATUS line in a slots-mode run"))
         for l in hs:
-            kv = dict(re.findall(r"(\w+)=(\d+)", l))
+            # The device-wide group holds the totals; each ch<N>: group repeats
+            # the names for its lane (0.9.0's grammar), so only the totals count.
+            totals = parse_report(l.split("RX_HOST_STATUS", 1)[1])[0]
+            kv = {k: v for k, v in totals.items() if v.isdigit()}
             gone = [k for k in host if k not in kv]
             if gone:
                 out.append(("FAIL", "BS: RX_HOST_STATUS lacks %s (a host plugin other than the validated one?)"
@@ -207,8 +212,10 @@ def verdict(L, mer=None):
                       ("late_refusals", "late TX writes refused by the host (send the window to the software lane)")):
         peak = {}
         for l in L:
-            for ch, v in re.findall(r"\b%s_ch(\d)=(\d+)" % key, l):
-                peak[ch] = max(peak.get(ch, 0), int(v))
+            for ch, grp in re.findall(r"\bch(\d+):([^;\s]*)", l):
+                m = re.search(r"(?:^|,)%s=(\d+)" % key, grp)
+                if m:
+                    peak[ch] = max(peak.get(ch, 0), int(m.group(1)))
         if any(peak.values()):
             out.append(("WARN", what + ": " + ", ".join("ch%s %d" % kv for kv in sorted(peak.items()))))
     n = sum("Write rejected: HAS_TIME stamp" in l for l in L)
