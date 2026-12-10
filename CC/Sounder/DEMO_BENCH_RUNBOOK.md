@@ -88,11 +88,12 @@ with `SOAPY_SDR_ROOT=<the A3 prefix> SOAPY_SDR_PLUGIN_PATH=` set (it plays a
 tone on each TX in turn, so run it with no sounder up). On this bench `.21`
 reads `looped pairs (rx:tx): 1:1` and `.22` reads `none`. Its tone sits near
 235 MHz, outside the filters, so it sees only the bare loop; the two-node links
-show in a run, as the UE's beacon lock and the BS's pilot. A tool that opens
-the radio without multi-tile sync, as `loopback_map.py` does, draws the ADC's
-calibration state at each start: on `.21` one sub-6 cable read 55 to 90 dB over
-the floor across such starts with nothing moved (9.91). Judge a weak link from
-several starts, or from a run, which always opens with multi-tile sync.
+show in a run, as the UE's beacon lock and the BS's pilot. From SoapyHoudiniSDR
+0.9.0 every stream opens under multi-tile sync, `loopback_map.py`'s included
+(an omitted `mts` means true, and `mts=false` is refused). Before it, the map
+opened its streams without it and drew the ADC's calibration state at each
+start: on `.21` one sub-6 cable read 55 to 90 dB over the floor across such
+starts with nothing moved (9.91). Judge a weak link from a run all the same.
 
 There is no X-band IF downlink and no attenuator in the chain (a 10 dB pad at
 each sub-6 receive end was tried and removed, 9.23 and 9.24). What each filter
@@ -157,8 +158,8 @@ The XUD1A is the reworked board (RF 9.5 GHz, LO 13.88 GHz). It needs:
    board in static TX and the BS's in static RX; without it `.21`'s guarded
    channel plays silence): `files/houdini-dualband-xw-steer-slots-fe.json`
    (with slots mode) or `files/houdini-dualband-xw-steer-fe.json`. Within the
-   first minute the log shows `TDD_EXTPIN_SRC src=static,state=tx ...
-   applied=tx ... drive_allow_ch1=1` for the UE and `state=rx` for the BS.
+   first minute the log shows `TDD_EXTPIN_SRC src=static,state=tx -> STAT
+   ...,applied=tx,...;ch1:drive_allow=1` for the UE and `state=rx` for the BS.
    With no role these configs are refused at start; the cabled chain (A2)
    uses the configs without `-fe`.
 
@@ -201,14 +202,14 @@ The XUD1A is the reworked board (RF 9.5 GHz, LO 13.88 GHz). It needs:
   which hands it to its Check, Start and teardown; `demo_run.sh` takes the
   prefix as its fourth argument. Without it no radio opens. The setup check's
   stack line shows which one loaded: `host_version` must equal
-  `device_version` and be 0.8.0 or later (else a FAIL on the `lockstep` or
+  `device_version` and be 0.9.0 or later (else a FAIL on the `lockstep` or
   `release` line), and `host_build` should equal `device_build`
   (else a WARN; the build in that prefix differs from the nodes' only by
   documentation commits, so both nodes WARN on it). Read SoapyHoudiniSDR's
   `docs/RELEASE_NOTES.md` for the release before a deploy changes it.
 - **Host examples.** The teardown before each Start imports the SoapyHoudiniSDR
   host examples (`--examples`, default `~/repos/SoapyHoudiniSDR/host/examples`),
-  which must be 0.8.0 or newer, the release this code needs (the setup check's
+  which must be 0.9.0 or newer, the release this code needs (the setup check's
   `teardown` line WARNs on an older one): the teardown opens each radio with
   the examples' `houdini_setup`, and an older one may not open a newer radio.
   Keep the checkout at the radios' release as they move past it.
@@ -465,11 +466,12 @@ steered, cabled):
 - Stop from the dashboard, or Ctrl+C on the backend (it stops the sounder's
   whole process group).
 - A TX playout freeze (A7): Stop, then Start. The new run's stream setup clears it.
-- The BS's sub-6 receive degraded from the very start of a run, with the log line
-  `ADC0 SUBADC_DCDR STILL set after 4 attempts, proceeding`: the ADC's bring-up
-  retry ran out (SH-227; `.22` needed its fourth and last attempt once). Stop,
-  then Start: a fresh open reruns the tile bring-up (every retry so far came up
-  healthy within four attempts; the recovery itself is inferred, not tested).
+- A run that does not start because the RX setup was refused, the refusal naming
+  an ADC block still latched (`SUBADC_DCDR`) after its eighth start-up attempt:
+  the ADC's bring-up retry ran out (SH-227). From SoapyHoudiniSDR 0.9.0 the device
+  restarts the tile up to eight times and then refuses the setup by name, where
+  older releases ran the channel latched and degraded. Start again once no other
+  stream holds that tile: a fresh setup reruns the tile bring-up.
 - A bring-up that stops with `the TDD ladder's TX clear failed`, or a teardown
   that prints `TDD_CMD tx_clear: ...` and FAILs: the radio did not clear its
   TX channels, and its text says why. The radio judges the clear itself and
@@ -484,9 +486,12 @@ steered, cabled):
   node's PL was loaded, and the count stays until the next load, so it does
   not say the node is stalled now: report it, and if a run then shows no
   samples from that node although its link is up, reload its PL or reboot it.
-  An `egress` FAIL that says the status lacks a field is a radio on an older
-  gateware and device software than this code reads. A FAIL on the status
-  read itself: run the check again.
+  An `egress` FAIL that says the status lacks a field names the cause in its
+  advice: a status in the form before SoapyHoudiniSDR 0.9.0 is a radio on an
+  older gateware and device software than this code reads; any other missing
+  field may be one bad read, so run the check again, and if it persists the
+  radio runs a pair this code does not read (newer or older). A FAIL on the
+  status read itself: run the check again.
 - A radio still held by an old sounder: the setup check names its pid; stop that
   run or `kill -INT <pid>`, the sounder's own stop (a plain `kill` skips its
   end-of-run checks and leaves the clock steered). Only if it has not exited
