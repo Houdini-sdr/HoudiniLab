@@ -1027,6 +1027,24 @@ void HoudiniFramer::stop() {
   // alone: abort latches gates_held on a running framer and skips TX_CLEAR
   // (3.2 + 4.24 in DEMO_VERIFICATION.md). The plugin's own idle path keeps
   // the same order (strobe off, abort, TX_CLEAR, gate release).
+  //
+  // The RX streams stop FIRST. The abort ends the schedule and holds the gates
+  // until gate_release, milliseconds later; an RX stream still active across
+  // that hold sees a stamp gap that no schedule explains, and the plugin counts
+  // it lost (RX_HOST_STATUS gap_unstepped, one per lane, every slots-mode run;
+  // HOUDINI_PROTOCOL 8 and TDD_CMD's row, the software lane's reading). RX's
+  // content is over once the schedule is, and the receive threads are joined
+  // before this runs (Scheduler::do_it). A second deactivate at the radio's
+  // close returns 0 on Houdini (RadioSoapy::deactivateRecv).
+  for (auto& cell : radios_)
+    for (auto& r : cell) {
+      if (r == nullptr) continue;
+      try {
+        r->deactivateRecv();
+      } catch (const std::exception& e) {
+        MLPD_WARN("BS: stopping an RX stream before the TDD teardown failed (%s)\n", e.what());
+      }
+    }
   const size_t tx_ch = beaconTxChannel(cfg_);
   for (size_t c = 0; c < radios_.size(); c++)
     for (size_t i = 0; i < radios_.at(c).size(); i++) {

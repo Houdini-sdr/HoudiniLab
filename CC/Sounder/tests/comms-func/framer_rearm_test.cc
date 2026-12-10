@@ -125,7 +125,7 @@ class FakeRadio : public Radio {
   void setup(int, double, double) override {}
   int recv(void* const*, int, long long&) override { return 0; }
   int activateRecv(long long, size_t, int) override { return 0; }
-  void deactivateRecv() override {}
+  void deactivateRecv() override { log.push_back("rx stop"); }
   void activateXmit() override { log.push_back("activate"); }
   int getTriggers() const override { return 0; }
   void drain_buffers(std::vector<void*>, int) override {}
@@ -206,6 +206,26 @@ int main() {
             "clear-epoch second check restored, which finds no epoch in the device's render and throws at every "
             "bring-up: " + std::to_string(a.status_reads) + " reads" + (a.why.empty() ? "" : "; threw: " + a.why) +
                 ")");
+    }
+    {  // the teardown: the RX streams stop before the ladder's abort
+      Config cfg(kConf, "/tmp", true, false, false);
+      BeaconFramer::Radios radios(1);
+      RadioParams p;
+      p.label = "BS fake";
+      radios[0].push_back(std::make_unique<FakeRadio>(p));
+      auto* r = static_cast<FakeRadio*>(radios[0][0].get());
+      {
+        HoudiniFramer f(&cfg, radios);
+        f.arm();
+        r->log.clear();
+        f.stop();
+      }
+      const auto it_rx = std::find(r->log.begin(), r->log.end(), "rx stop");
+      const auto it_abort = std::find(r->log.begin(), r->log.end(), "set TDD_CMD=abort");
+      check(it_rx != r->log.end() && it_abort != r->log.end() && it_rx < it_abort,
+            "stop() deactivates the BS RX stream before the ladder's abort, so the gate hold between the abort and "
+            "gate_release is not counted as an RX loss (gap_unstepped) (mutation: the RX stop removed, or left to "
+            "the radio's close after the ladder: " + joined(r->log) + ")");
     }
     {
       const Armed a = armWith(0);
