@@ -135,8 +135,9 @@ def check_build(rep, sd):
         return
     srcs = []
     for dirpath, dirs, files in os.walk(sd):
-        # the build tree, the vendored FFT library and the radio-free tests are not the sounder
-        dirs[:] = [d for d in dirs if d not in ("build", "mufft", "tests", "csi_gui", ".git")]
+        # the build tree, the vendored FFT library, the radio-free tests and the
+        # hand-built probes (each its own program, built apart) are not the sounder
+        dirs[:] = [d for d in dirs if d not in ("build", "mufft", "tests", "csi_gui", "probes", ".git")]
         srcs += [os.path.join(dirpath, f) for f in files if f.endswith((".cc", ".cpp", ".h", ".hpp"))]
     newest = max(srcs, key=os.path.getmtime) if srcs else None
     if newest and os.path.getmtime(newest) > os.path.getmtime(exe):

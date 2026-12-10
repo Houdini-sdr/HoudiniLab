@@ -339,6 +339,13 @@ os.utime(os.path.join(sd, "a.cc"), (time.time() - 120, time.time() - 120))  # on
 rc, rep, lv = run("--quick"); check(lv["build"] == "WARN" and "sync" in [r for r in rep["results"] if r["what"] == "build"][0]["detail"],
                                     "a newer source in a subdirectory (sync/) is seen too")
 os.utime(exe, None)
+os.makedirs(os.path.join(sd, "probes", "p1")); open(os.path.join(sd, "probes", "p1", "probe.cc"), "w").close()
+os.utime(exe, (time.time() - 60, time.time() - 60))
+os.utime(os.path.join(sd, "sync", "det.cc"), (time.time() - 120, time.time() - 120))  # only the probe is newer
+rc, rep, lv = run("--quick"); check(lv["build"] == "PASS",
+                                    "a probe's source newer than the binary is not the sounder's: PASS (mutation: probes/ "
+                                    "walked, which put a WARN on the dashboard's check after a probe was edited): %s" % lv["build"])
+os.utime(exe, None)
 cfg = json.load(open(os.path.join(sd, "files", "houdini-x.json")))
 json.dump(dict(cfg, remote_port=int(cfg["remote_port"])), open(os.path.join(sd, "files", "houdini-int.json"), "w"))
 rc, rep, lv = run("--quick", conf="files/houdini-int.json")
