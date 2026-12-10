@@ -457,6 +457,15 @@ inline PostSetup postSetupCheck(SoapySDR::Device& dev, const Result& r) {
   ps.irq_count = dev.readSetting("RFDC_INTR_FIRE_COUNT");
   ps.log.push_back("RFDC_PREFLIGHT after the setups -> " + ps.preflight);
   ps.log.push_back("RFDC_INTR_FIRE_COUNT -> " + ps.irq_count);
+  // From 0.9.0 the stamps name the converter instant: these two set where the
+  // pilot seat (tx_advance) lands, so every mode V bring-up records them.
+  for (const char* key : {"RX_CONVERTER_LATENCY", "TX_CONVERTER_LATENCY"}) {
+    try {
+      ps.log.push_back(std::string(key) + " -> " + dev.readSetting(key));
+    } catch (const std::exception& e) {
+      ps.log.push_back(std::string(key) + " unreadable: " + e.what());
+    }
+  }
   // Informational at this point: the bring-up latches benign flags (SH-372
   // class) that read FAIL until cleared after activate. The judged verdict is
   // the link-health baseline, taken after that clear.
