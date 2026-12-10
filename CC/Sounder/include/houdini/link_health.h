@@ -325,6 +325,22 @@ inline Counters carryCounters(const Counters& prev, const Counters& cur, const H
   return out;
 }
 
+/// An RFDC_PREFLIGHT verdict for a health line: its result and the count of
+/// each item class ('fail 1, known 1'), not every item's fourteen fields; the
+/// alarms name each new fail item in full.
+inline std::string preflightSummary(const std::string& raw) {
+  const report::Report r = report::parse(report::part(raw, "verdict"));
+  std::map<std::string, int> n;
+  for (const auto& g : r.groups) {
+    const auto it = g.second.find("class");
+    ++n[it == g.second.end() ? std::string("?") : it->second];
+  }
+  std::string out = r.get("result").empty() ? std::string("unread") : r.get("result");
+  std::string counts;
+  for (const auto& kv : n) counts += (counts.empty() ? "" : ", ") + kv.first + " " + std::to_string(kv.second);
+  return counts.empty() ? out : out + " (" + counts + ")";
+}
+
 /// A preflight item's key: its text before the first '=', so TX0:late=3 and
 /// TX0:late=4 are one standing item.
 inline std::string preflightKey(const std::string& item) { return item.substr(0, item.find('=')); }
@@ -389,10 +405,11 @@ class LinkHealth {
     r.label = label_;
     r.seconds = dt;
     r.irq_per_s = static_cast<double>(ir - prev_irq_) / dt;
-    r.preflight = preflight();
+    const std::string verdict = preflight();
+    r.preflight = preflightSummary(verdict);
     // The current read's items first, so an item standing since the start is
     // reported by its current text; one alarm per key.
-    const std::set<std::string> now_items = preflightItems(r.preflight);
+    const std::set<std::string> now_items = preflightItems(verdict);
     std::vector<std::string> cands(now_items.begin(), now_items.end());
     if (first_) cands.insert(cands.end(), start_failures_.begin(), start_failures_.end());
     std::set<std::string> keys;

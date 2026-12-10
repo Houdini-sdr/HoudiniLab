@@ -77,6 +77,15 @@ int main(int argc, char** argv) {
           "flat counts skip malformed tokens and a value past 64 bits (mutations: a non-digit value accepted; the "
           "overflow guard dropped, which wraps 2^64 to 0)");
   }
+  {  // the health line's preflight: result and class counts, not every item's fields
+    check(preflightSummary("verdict: result=ok;i0:class=known,at=dac0.0,what=fifo_ovr,went_back=none\ndetail: x=1") ==
+                  "ok (known 1)" &&
+              preflightSummary("verdict: result=fail;i0:class=fail,at=a0,what=x;i1:class=fail,at=a1,what=y;"
+                               "i2:class=suppressed,at=dac0.0,what=z") == "fail (fail 2, suppressed 1)" &&
+              preflightSummary("verdict: result=ok") == "ok" && preflightSummary("") == "unread",
+          "the summary counts each class and names an unread verdict (mutations: the whole verdict line logged; an "
+          "empty read shown as ok)");
+  }
   {  // RX gated is 32 bits from 0.9.0 (report_schema.json: wrap32)
     check(counterIncreases({{"rx0.gated", 4294967295ULL}}, {{"rx0.gated", 1}}) == Counters{{"rx0.gated", 2}} &&
               plReload({{"rx0.gated", 4294967295ULL}}, {{"rx0.gated", 1}}).empty(),
