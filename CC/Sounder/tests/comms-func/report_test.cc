@@ -50,9 +50,10 @@ int main() {
     const auto v = rp::parse(rp::part(raw, "verdict"));
     check(v.get("result") == "fail" && v.get("i0", "at") == "adc0.0",
           "a value holding a dot is a value, not a label (mutation: 'at=adc0.0' split at its dot)");
-    check(rp::parse("verdict: result=ok").get("result").empty(),
-          "'verdict' is no label: a part prefix left on is not silently read as one (mutation: any word before ':' a "
-          "label)");
+    const auto left_on = rp::parse("verdict: result=ok");
+    check(left_on.groups.empty() && left_on.get("result").empty() && left_on.get("verdict", "result").empty(),
+          "'verdict' is no label (a label ends in a digit): a part prefix left on forms no group and no 'result' "
+          "(mutation: any word before ':' a label, which files result=ok under 'verdict')");
   }
   {  // rx_bank_two's stop=late+link, tdd_rx_slots_active
     check(rp::parse("ch1:gated=7,stop=late+link").get("ch1", "stop") == "late+link" &&
