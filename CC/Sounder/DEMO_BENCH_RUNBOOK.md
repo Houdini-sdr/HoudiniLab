@@ -364,7 +364,7 @@ steered, cabled):
 | MER (15 s samples) | sub-6 33.8-38.8 dB, X-IF 28.3-33.2 dB | 9.85's 53 min run on 0.6.0: means 37.2 and 31.8 dB; 9.91's 10 min run on fpga 1.47 and 0.7.0: medians 35.2 and 29.8 dB, about 2 dB lower on both bands, not yet traced. The verdict's floors are 33 and 28 dB by the median (A4). A cold start (just after a node power cycle) swings for the first few minutes while the steering converges |
 | Constellation low | 0.0 % in every 300 s window | from the run report's CNS lines |
 | Beacon SNR at the UE | about 37-47 dB wired, fixed per bring-up | the sync card's `beacon SNR`; over the air the detector floor is 25 dB |
-| Pilot seat at the BS (`pilot_grid_off`) | -3 to +2, means near 0 | `tx_advance` 198 on fpga 1.44 and 0.6.0: means -0.1 to -0.4 in three bring-ups and -0.9 over an hour (9.86); -2 to +2 once settled, mean about -0.4, on fpga 1.47 and 0.7.0 (9.91). The margin is the burst's 32-sample zero pad on each side (`ofdm_tx_zero_prefix`, `ofdm_tx_zero_postfix`); A7 says what happens past it |
+| Pilot seat at the BS (`pilot_grid_off`) | -3 to +2, means near 0 | `tx_advance` 3 on fpga 1.57 and SoapyHoudiniSDR 0.9.0: -2 to +3, mean +0.28 over a 150 s run (9.95). Before 0.9.0, `tx_advance` 198 on fpga 1.44 and 0.6.0: means -0.1 to -0.4 in three bring-ups and -0.9 over an hour (9.86); -2 to +2 once settled, mean about -0.4, on fpga 1.47 and 0.7.0 (9.91). The margin is the burst's 32-sample zero pad on each side (`ofdm_tx_zero_prefix`, `ofdm_tx_zero_postfix`); A7 says what happens past it |
 | BS frames per second | about 50 (slots config), about 57 (all-rx config) | from the HOUDINI_BS_RX lines |
 | End-of-run lines | `RX read check`: 0 lost in rx slots, 0 out of order, 0 time jumps; `AP-87 slot check`: 0 outside the rx slots; `RX_HOST_STATUS`: tdd_straddle 0, and on fpga 1.34 tdd_drop 0 (a TDD map the packets do not tile ends the stream, and the run with it) | anything nonzero is a finding, not noise |
 
@@ -427,7 +427,10 @@ steered, cabled):
   egress is stalled now, and it stays until the next PL load. With
   an XUD1A attached, a boot follows A2b step 1: its 12 V off through the boot,
   on only after the PL has loaded, then the role.
-- **The pilot seat and `tx_advance`.** `tx_advance` 198 seats the UE's
+- **The pilot seat and `tx_advance`.** From SoapyHoudiniSDR 0.9.0 the stamps
+  name the converter instant, so the converters' latencies left the loop and
+  `tx_advance` fell from 198 to 3: at 3 the seat reads -2 to +3, mean +0.28, on
+  fpga 1.57 (9.95). Before 0.9.0, 198 seated the UE's
   burst at -0.1 to -0.9 samples (9.86) and about -0.4 on fpga 1.47 and 0.7.0
   (9.91), and the BS frame dumps show its pilot and uplink slots centred, the
   32-sample zero pad intact on each side (9.86). The value moves the seat one
