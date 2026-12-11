@@ -912,6 +912,12 @@ void RecorderWorker::sendConstellation(Packet* pkt) {
   // constellation scores well under the 0.7 floor (its points sit off the
   // +-45 deg axes), so a wider gate would warn and autopsy-dump healthy
   // frames all run.
+  // The datagram count is every modulation's: the run tools read the summary's
+  // count as the record that the uplink reached this view (run_summary.py), so
+  // a 16/64-QAM run prints the summary too, as "not scored".
+  static std::atomic<unsigned> cns_total{0};
+  static std::atomic<unsigned> cns_low{0};
+  const unsigned tot = cns_total.fetch_add(1) + 1;
   if (mod_ord == 2) {
     std::complex<double> u4(0.0, 0.0);
     for (const auto& x : pts) {
@@ -921,9 +927,6 @@ void RecorderWorker::sendConstellation(Packet* pkt) {
       u4 += u * u * u * u;
     }
     const double score = std::abs(u4) / static_cast<double>(pts.size());
-    static std::atomic<unsigned> cns_total{0};
-    static std::atomic<unsigned> cns_low{0};
-    const unsigned tot = cns_total.fetch_add(1) + 1;
     // 0.7 is a GROSS-failure flag, not a quality figure: on QPSK in AWGN it
     // corresponds to about 10.6 dB MER (EVM ~29 %); the 3GPP QPSK EVM limit
     // (17.5 %) sits near 0.88.
@@ -997,6 +1000,9 @@ void RecorderWorker::sendConstellation(Packet* pkt) {
                   pkt->frame_id, tot, cns_low.load());
       }
     }
+  } else if (tot % 512 == 0) {
+    MLPD_INFO("CNS %s at frame %u (%u datagrams, not scored): the score reads QPSK only\n",
+              mod_ord == 4 ? "16-QAM" : mod_ord == 6 ? "64-QAM" : "constellation", pkt->frame_id, tot);
   }
   // Normalize to unit average power so the ideal alphabet is fixed in the GUI. For
   // 16/64-QAM the blind phase above and a unit-rms scale both leave a fixed error

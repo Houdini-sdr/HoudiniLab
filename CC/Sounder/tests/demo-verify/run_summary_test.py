@@ -51,6 +51,15 @@ check(any(lv == "FAIL" and "no constellation record" in t for lv, t in rs.verdic
 zero = swap(GOOD, "(512 datagrams, 0 low)", "(0 datagrams, 0 low)")
 check(any(lv == "FAIL" and "no constellation record" in t for lv, t in rs.verdict(zero)),
       "a CNS summary of zero datagrams is no data (mutation: any summary line taken as data)")
+# A 16/64-QAM run: recorder_worker.cc prints its count unscored, and the score's low rule does not apply.
+qam = [("42:198592 INFOR: CNS 16-QAM at frame 553 (512 datagrams, not scored): the score reads QPSK only"
+        if "CNS score" in l else l) for l in GOOD]
+check(any("not scored" in l for l in qam) and "FAIL" not in levels(qam),
+      "a clean 16/64-QAM run passes on its unscored count (mutation: the summary pattern reads only 'L low', or "
+      "the low-fraction rule compares a None low): %s" % rs.verdict(qam))
+qzero = swap(qam, "(512 datagrams, not scored)", "(0 datagrams, not scored)")
+check(any(lv == "FAIL" and "no constellation record" in t for lv, t in rs.verdict(qzero)),
+      "an unscored summary of zero datagrams is no data (mutation: any unscored line taken as data)")
 idle = [l for l in GOOD if "lock CONFIRMED" not in l and "datagrams" not in l]
 check(sum(lv == "FAIL" for lv in levels(idle)) == 2,
       "the 9.83 shape, clean checks and no data, fails on both counts (mutation: PASS on clean counters alone)")

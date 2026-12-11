@@ -44,6 +44,11 @@ check("BAD SYNC 1," in o1, "a BAD SYNC line is counted")
 # Fails under: the CNS low read from the first summary, or from the throttled
 # per-event warning ("low occurrence 8"), instead of the last summary.
 check("CNS low 7 of 900 (summary)" in o1, "the CNS low is the last summary's total")
+# Fails under: the report's '%d of %d' applied to an unscored 16/64-QAM summary,
+# whose low is None (the report then raises instead of printing).
+oq = report([l for l in L if "CNS score" not in l]
+            + ["12:000014 INFOR CNS 64-QAM at frame 1108 (1024 datagrams, not scored): the score reads QPSK only"])
+check("CNS low not scored (1024 datagrams)" in oq, "an unscored 16/64-QAM run prints its count, not a low")
 # Fails under: the residual pattern dropping a sign (a negative residual then
 # never matches and the range reads 2..2 over 1 re-sync).
 check("re-syncs alive 2; resid -3..2" in o1, "negative re-sync residuals are read")

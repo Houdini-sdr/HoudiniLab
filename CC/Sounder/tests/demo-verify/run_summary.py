@@ -116,7 +116,7 @@ def verdict(L, mer=None):
     if not cns or cns[0] == 0:
         out.append(("FAIL", "BS: no constellation record (no CNS summary with datagrams): no UE uplink reached the "
                             "CSI view"))
-    elif cns[1] >= CNS_LOW_FAIL * cns[0]:
+    elif cns[1] is not None and cns[1] >= CNS_LOW_FAIL * cns[0]:
         out.append(("FAIL", "BS: %d of %d constellation records low (%.1f %%): an antenna carries no usable data"
                             % (cns[1], cns[0], 100.0 * cns[1] / cns[0])))
     # Per antenna (AP-117): the dashboard's MER samples, each antenna against

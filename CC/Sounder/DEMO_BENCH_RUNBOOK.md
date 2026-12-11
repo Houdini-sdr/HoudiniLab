@@ -316,7 +316,9 @@ each antenna's MER samples (`mer.txt`) against its band's floor, 33 dB on
 sub-6 and 28 dB on the X-IF, by the median, and fails an antenna with no
 sample or with stale samples for most of the run; a dashboard session log has
 no samples, so there a tenth or more of the constellation records low is what
-fails a dead antenna. Underneath, `run_rung.sh` and `fstage_run.sh` (each taking `--soapy-root`, and `--sounder-arg=<flag>` for any further sounder
+fails a dead antenna. The low score reads QPSK only: a 16-QAM or 64-QAM
+session's log counts its records as not scored, so its verdict confirms that
+the uplink arrived and the page's MER is the read of each antenna. Underneath, `run_rung.sh` and `fstage_run.sh` (each taking `--soapy-root`, and `--sounder-arg=<flag>` for any further sounder
 flag) launch one sounder run with the logs and dumps that `rung_report.py` and
 `fstage_report.py` read; `reg_snap.py` reads the packet gate's fault
 counts before and after a run, and `gate_runs.py` the BS landing dumps

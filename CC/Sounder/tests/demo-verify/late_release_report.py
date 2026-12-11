@@ -27,4 +27,5 @@ for c, v in sorted(per.items()):
 tx = sl.tx_totals(L)
 print("UE totals: " + ", ".join("%s +%d" % (k, v) for (r, k), v in sorted(tx.items()) if r == "UE"))
 cns = sl.cns_total(L)
-print("CNS low %s" % ("%d/%d" % (cns[1], cns[0]) if cns else "none"))
+print("CNS low %s" % (("not scored, %d datagrams" % cns[0] if cns[1] is None else "%d/%d" % (cns[1], cns[0]))
+                      if cns else "none"))
