@@ -350,10 +350,10 @@ ssh -L 8080:localhost:8080 houdini@168.6.244.26
 ```
 
 then open `http://localhost:8080/`. Pick the config in the header list and
-press Start. With `--configs labelled` the list offers only the four demo
-configs, by their short `_label`: "Demo, cabled", "Demo, X-band chain",
-"Fallback 48 MHz, cabled" and "Fallback 48 MHz, X-band chain" (hover for the
-full description).
+press Start. With `--configs labelled` the list offers only the six demo
+configs, by their short `_label`: "Demo, cabled", "Demo, cabled, 16-QAM",
+"Demo, cabled, 64-QAM", "Demo, X-band chain", "Fallback 48 MHz, cabled" and
+"Fallback 48 MHz, X-band chain" (hover for the full description).
 
 ### A6. What good looks like
 

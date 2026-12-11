@@ -509,10 +509,10 @@ driver's 384-tick grid (the `r1` and `r2` bring-up steps keep the legacy
 
 ## 3. Choose a config
 
-**In brief.** Sixteen configs ship; the demo is the first in the table, and
+**In brief.** Eighteen configs ship; the demo is the first in the table, and
 the rows below it are the ladder a new bench climbs to reach it. **Skip it
 if** your bench is known and runs the demo config already: the dashboard's
-list offers the four demo entries by label (section 4.4). **Done when** you
+list offers the six demo entries by label (section 4.4). **Done when** you
 hold a config whose topology file names your two radios and whose rung below
 it has passed on this bench.
 
@@ -523,6 +523,8 @@ list shows. All of them run one client. Each names its own topology file in
 | Config | What it runs |
 |---|---|
 | `files/houdini-dualband-xw-steer-slots.json` | **The demo.** Sub-6 2425 MHz at 133 RB plus the X-band IF at 4380 MHz at 270 RB (97.2 MHz), 4096 FFT, 30 kHz spacing; the UE's clock steered onto the beacon; the base station receives only its rx slots and removes the carrier offset before the FFT. Needs the release's host plugin (`--soapy-root`, section 2.1; `DEMO_BENCH_RUNBOOK.md` A3) |
+| `files/houdini-dualband-xw-steer-slots-qam16.json` | The demo with the uplink data slot in 16-QAM (`ue_modulation`; nothing else changed) |
+| `files/houdini-dualband-xw-steer-slots-qam64.json` | The demo with the uplink data slot in 64-QAM |
 | `files/houdini-dualband-xw-steer-slots-fe.json` | The demo through an X-band front end held in a static TX/RX state for the session |
 | `files/houdini-dualband-xw-steer.json` | The demo's widths and steering, receiving every slot (the config of the earlier frozen fallback build) |
 | `files/houdini-dualband-xw-steer-fe.json` | That, through the X-band front end |
