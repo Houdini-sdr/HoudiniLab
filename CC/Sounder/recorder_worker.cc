@@ -33,6 +33,7 @@
 #include "include/utils.h"
 #include "include/houdini/pilot_slope_fit.h"
 #include "include/houdini/cns_sample.h"
+#include "include/houdini/cns_refine.h"
 #include "include/houdini/pre_cfo.h"
 
 namespace Sounder {
@@ -890,6 +891,7 @@ void RecorderWorker::sendConstellation(Packet* pkt) {
   // blind over ALL points via the 4th-power (data cancels: ideal X^4 -> angle pi) --
   // robust, unlike a per-symbol estimate (~48 points is too few to lock). Valid for any
   // square QAM (QPSK/16/64-QAM all have E[X^4] real-negative), so gate on mod_ord 2/4/6.
+  // Exact for QPSK; for 16/64-QAM a coarse step, refined below (qamDecisionFit).
   if (mod_ord == 2 || mod_ord == 4 || mod_ord == 6) {
     std::complex<double> acc4(0.0, 0.0);
     for (const auto& x : pts) {
@@ -996,10 +998,19 @@ void RecorderWorker::sendConstellation(Packet* pkt) {
       }
     }
   }
-  double psum = 0.0;
-  for (const auto& x : pts) psum += std::norm(x);
-  // Normalize to unit average power so the ideal alphabet is fixed in the GUI.
-  const float scale = static_cast<float>(1.0 / std::sqrt(psum / pts.size() + 1e-12));
+  // Normalize to unit average power so the ideal alphabet is fixed in the GUI. For
+  // 16/64-QAM the blind phase above and a unit-rms scale both leave a fixed error
+  // over one frame's points (the 4th powers do not cancel, the sample's power is
+  // not the alphabet's; the UE's data comes from a fixed seed, so the error repeats
+  // every frame), worth 11 dB of MER on the cabled demo in 64-QAM: a decision-
+  // directed gain and phase put those points on the grid (houdini/cns_refine.h).
+  // QPSK is exact without it and keeps the unit-rms scale.
+  float scale = 1.0f;
+  if (!houdini::qamDecisionFit(pts, mod_ord)) {
+    double psum = 0.0;
+    for (const auto& x : pts) psum += std::norm(x);
+    scale = static_cast<float>(1.0 / std::sqrt(psum / pts.size() + 1e-12));
+  }
   // [magic 'CNS1'][frame][ant][num_pts][mod_order][X re,im]*num_pts
   std::vector<uint8_t> buf(20 + 8 * pts.size());
   const uint32_t magic = 0x434E5331u, fr = pkt->frame_id, an = pkt->ant_id,
