@@ -244,8 +244,11 @@ default topology, the swapped one; pick "Demo, cabled".
 options that change them):
 
 - `--http-host 0.0.0.0`: served on every address (A5);
-- `--configs labelled` and four `--replay` entries: the four demo configs and
-  the replays in the page's list (A8b);
+- `--configs labelled` and four `--replay` entries: the demo configs and the
+  replays in the page's list (A8b). The cabled demo comes in three uplink
+  modulations, "Demo, cabled" (QPSK), "Demo, cabled, 16-QAM" and "Demo,
+  cabled, 64-QAM": the same config but `ue_modulation`, which sets the UE's
+  uplink data slot; the constellation and its MER follow it;
 - `--soapy-root $HOME/houdini_hil`: the host plugin of the radios' release, for
   every config (A3);
 - `--topology files/topology-houdini-dualband-swap.json`: A2's cabled bench,
