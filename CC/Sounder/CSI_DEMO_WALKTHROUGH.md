@@ -927,7 +927,7 @@ it (its newest section 9 row is always the current one):
 | Setup | "Demo, cabled": sub-6 and the X-band IF on cables between the two nodes, no X-band front ends; 20 minutes on the dashboard, then a second Start |
 | Gateware (fpga) | 1.57, commit `c3aae45b` |
 | SoapyHoudiniSDR (device and host) | 0.9.0, commit `133795e0` |
-| HoudiniLab | branch `feat/ap143-stream-flagday` as merged to develop, rig build `0889587` |
+| HoudiniLab | branch `feat/ap143-stream-flagday` at `4532d02`, as merged to develop |
 | Sub-6 MER | median 37.9 dB |
 | X-band MER | median 32.3 dB (the X-band IF on cables) |
 
