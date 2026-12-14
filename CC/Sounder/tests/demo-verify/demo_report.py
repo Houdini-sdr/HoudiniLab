@@ -42,7 +42,9 @@ for i, l in enumerate(L):
         print("  line %d ~dev %.0f s: %s" % (i + 1, tdev(i), l.strip()[l.find("[WARNING]"):][:150]))
 
 pts = sl.cns_summaries(L)
-if pts and ev:
+if pts and pts[-1][2] is None:
+    print("CNS total: %d datagrams, not scored (the score reads QPSK only)" % pts[-1][1])
+elif pts and ev:
     prev, edge = (0, 0), 300
     for i, d, lo in pts:
         t = tdev(i)

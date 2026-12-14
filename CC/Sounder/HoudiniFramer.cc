@@ -9,6 +9,7 @@
 */
 #include "include/HoudiniFramer.h"
 #include "include/run_options.h"
+#include "houdini/report.h"
 
 #include <algorithm>
 #include <atomic>
@@ -309,15 +310,9 @@ long long HoudiniFramer::armTddOnce(SoapySDR::Device* dev,
       if (resetup) resetup();
       continue;
     }
-    std::stringstream ss(dev->readSetting("TDD_ARM"));
-    std::string tok;
-    while (ss >> tok) {
-      const auto eq = tok.find('=');
-      if (eq == std::string::npos) continue;
-      const std::string k = tok.substr(0, eq), v = tok.substr(eq + 1);
-      if (k == "epoch") epoch = std::stoll(v);
-      if (k == "accepted") accepted = (v == "1");
-    }
+    const houdini::report::Report arm_rb = houdini::report::parse(dev->readSetting("TDD_ARM"));
+    if (!arm_rb.get("epoch").empty()) epoch = std::stoll(arm_rb.get("epoch"));
+    accepted = arm_rb.get("accepted") == "1";
     if (!accepted) {
       tddLadder(dev, cfg_->diag_skip_tx_clear());
       if (resetup) resetup();  // same reason as the throw path above
@@ -516,16 +511,12 @@ void HoudiniFramer::armTdd(void) {
       if (cfg_->bs_rx_slots()) {
         // The device's own record of the rx slots it cuts to, against ours.
         const std::string rs = dev->readSetting("TDD_RX_SLOTS");
-        std::string active, rxmap;
-        std::stringstream ss(rs);
-        std::string tok;
-        while (ss >> tok) {
-          if (tok.rfind("active=", 0) == 0) active = tok.substr(7);
-          if (tok.rfind("rx=", 0) == 0) rxmap = tok.substr(3);
-        }
+        const houdini::report::Report slots = houdini::report::parse(rs);
         const std::string want = houdini::bsslots::rxBits(tdd);
-        if (active != "1" || rxmap != want)
-          throw std::runtime_error("bs_rx_slots: TDD_RX_SLOTS reads '" + rs + "', wanted active=1 rx=" + want);
+        const std::string want_symbols = houdini::bsslots::rxSymbols(want);
+        if (slots.get("active") != "1" || slots.get("rx_symbols") != want_symbols)
+          throw std::runtime_error("bs_rx_slots: TDD_RX_SLOTS reads '" + rs + "', wanted active=1 rx_symbols=" +
+                                   want_symbols);
         auto* hrs = dynamic_cast<RadioHoudini*>(r);
         if (hrs == nullptr) throw std::runtime_error("bs_rx_slots: the BS radio is not a Houdini radio");
         hrs->setRxSlotMap(htdd_epoch_, htdd_symbol_ticks_, htdd_frame_ticks_, want);
@@ -1036,6 +1027,24 @@ void HoudiniFramer::stop() {
   // alone: abort latches gates_held on a running framer and skips TX_CLEAR
   // (3.2 + 4.24 in DEMO_VERIFICATION.md). The plugin's own idle path keeps
   // the same order (strobe off, abort, TX_CLEAR, gate release).
+  //
+  // The RX streams stop FIRST. The abort ends the schedule and holds the gates
+  // until gate_release, milliseconds later; an RX stream still active across
+  // that hold sees a stamp gap that no schedule explains, and the plugin counts
+  // it lost (RX_HOST_STATUS gap_unstepped, one per lane, every slots-mode run;
+  // HOUDINI_PROTOCOL 8 and TDD_CMD's row, the software lane's reading). RX's
+  // content is over once the schedule is, and the receive threads are joined
+  // before this runs (Scheduler::do_it). A second deactivate at the radio's
+  // close returns 0 on Houdini (RadioSoapy::deactivateRecv).
+  for (auto& cell : radios_)
+    for (auto& r : cell) {
+      if (r == nullptr) continue;
+      try {
+        r->deactivateRecv();
+      } catch (const std::exception& e) {
+        MLPD_WARN("BS: stopping an RX stream before the TDD teardown failed (%s)\n", e.what());
+      }
+    }
   const size_t tx_ch = beaconTxChannel(cfg_);
   for (size_t c = 0; c < radios_.size(); c++)
     for (size_t i = 0; i < radios_.at(c).size(); i++) {

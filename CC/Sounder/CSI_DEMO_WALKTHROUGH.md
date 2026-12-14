@@ -277,10 +277,10 @@ for the config you mean to run.
   Houdini server, on a firmware stack your team has blessed. Board bring up is
   owned by the SoapyHoudiniSDR and Houdini-Streaming projects and is not
   covered here. If you did not set the boards up yourself, ask whoever did.
-  This code needs SoapyHoudiniSDR 0.8.0 or newer, one release throughout: its device
+  This code needs SoapyHoudiniSDR 0.9.0 or newer, one release throughout: its device
   module on both nodes and its host plugin's prefix on `<host>`. A host plugin
   of another release than the radios' draws a warning at best and a refusal
-  at worst, so the setup check FAILs that pair on its `lockstep` line, and a radio older than 0.8.0
+  at worst, so the setup check FAILs that pair on its `lockstep` line, and a radio older than 0.9.0
   on its `release` line; its `stack` lines show the release each side runs.
   The radios' gateware and device module must also be a pair that writes the
   status texts this code reads. A release number cannot tell an older pair
@@ -369,11 +369,14 @@ walkthrough can work without it.
 
 One more thing comes from that repository: the framer teardown in `TROUBLESHOOTING.md` section 5
 imports `houdini_setup` from its host examples directory. The default location
-is `~/repos/SoapyHoudiniSDR/host/examples`. The checkout must be 0.8.0 or
+is `~/repos/SoapyHoudiniSDR/host/examples`. The checkout must be 0.9.0 or
 newer, the release this code needs (the setup check's `teardown` line WARNs on
 an older one), and is best kept at the radios' release: the teardown opens each
 radio with it, and an older one may not open a newer radio. If you keep it somewhere else, pass the path as `--examples` to the
-setup check, the teardown, or the dashboard (which hands it to both):
+setup check, the teardown, or the dashboard (which hands it to both). A copy
+of `host/examples` alone is not enough: from 0.9.0 its report reader loads
+`shared/report_schema.json` two levels up, so copy `host/examples` and `shared`
+together, keeping their places relative to each other:
 
 ```sh
 python3 csi_gui/csi_server.py --control --examples <path-to-SoapyHoudiniSDR>/host/examples --conf files/<config>.json
@@ -506,10 +509,10 @@ driver's 384-tick grid (the `r1` and `r2` bring-up steps keep the legacy
 
 ## 3. Choose a config
 
-**In brief.** Sixteen configs ship; the demo is the first in the table, and
+**In brief.** Eighteen configs ship; the demo is the first in the table, and
 the rows below it are the ladder a new bench climbs to reach it. **Skip it
 if** your bench is known and runs the demo config already: the dashboard's
-list offers the four demo entries by label (section 4.4). **Done when** you
+list offers the six demo entries by label (section 4.4). **Done when** you
 hold a config whose topology file names your two radios and whose rung below
 it has passed on this bench.
 
@@ -520,6 +523,8 @@ list shows. All of them run one client. Each names its own topology file in
 | Config | What it runs |
 |---|---|
 | `files/houdini-dualband-xw-steer-slots.json` | **The demo.** Sub-6 2425 MHz at 133 RB plus the X-band IF at 4380 MHz at 270 RB (97.2 MHz), 4096 FFT, 30 kHz spacing; the UE's clock steered onto the beacon; the base station receives only its rx slots and removes the carrier offset before the FFT. Needs the release's host plugin (`--soapy-root`, section 2.1; `DEMO_BENCH_RUNBOOK.md` A3) |
+| `files/houdini-dualband-xw-steer-slots-qam16.json` | The demo with the uplink data slot in 16-QAM (`ue_modulation`; nothing else changed) |
+| `files/houdini-dualband-xw-steer-slots-qam64.json` | The demo with the uplink data slot in 64-QAM |
 | `files/houdini-dualband-xw-steer-slots-fe.json` | The demo through an X-band front end held in a static TX/RX state for the session |
 | `files/houdini-dualband-xw-steer.json` | The demo's widths and steering, receiving every slot (the config of the earlier frozen fallback build) |
 | `files/houdini-dualband-xw-steer-fe.json` | That, through the X-band front end |
@@ -918,15 +923,15 @@ it (its newest section 9 row is always the current one):
 
 | | |
 |---|---|
-| Date | 2026-10-26 |
-| Setup | "Demo, X-band chain": sub-6 on cables, X-band over the air between the two X-band front ends; 91 minutes on the dashboard |
-| Gateware (fpga) | 1.47, commit `86c011a5` |
-| SoapyHoudiniSDR (device and host) | 0.7.0, commit `f6a74e22` (develop after PR #55, `618cc955`) |
-| HoudiniLab | develop after PR #8, merge `fd4c5aa` |
-| Sub-6 MER | median 36.9 dB |
-| X-band MER | median 29.4 dB; 20.8 dB with the path blocked by hand, recovered each time with no pilot lost |
+| Date | 2026-12-10 |
+| Setup | "Demo, cabled": sub-6 and the X-band IF on cables between the two nodes, no X-band front ends; 20 minutes on the dashboard, then a second Start |
+| Gateware (fpga) | 1.57, commit `c3aae45b` |
+| SoapyHoudiniSDR (device and host) | 0.9.0, commit `133795e0` |
+| HoudiniLab | branch `feat/ap143-stream-flagday` at `4532d02`, as merged to develop |
+| Sub-6 MER | median 37.9 dB |
+| X-band MER | median 32.3 dB (the X-band IF on cables) |
 
-This code now reads the status texts of a later gateware and SoapyHoudiniSDR
-pair (fpga 1.56, SoapyHoudiniSDR 0.8.0), on which the full two-node demo has
-not run yet: single-node checks on two boards have (the setup check, the
-teardown, a base-station bring-up with the link monitor).
+The final tree, with the 16-QAM and 64-QAM fit, ran each cabled entry for a
+shorter run on the same pair: QPSK 38.6 and 33.0 dB, 16-QAM 38.3 and 32.7 dB,
+64-QAM 38.2 and 32.3 dB (sub-6, then the X-band IF). The "Demo, X-band chain"
+entry, with the X-band front ends, has not run on this pair.

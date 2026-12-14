@@ -8,12 +8,12 @@ change this file in the same commit.
 
 Evidence for everything below lives in `DEMO_VERIFICATION.md`.
 
-This is the dual-band demo (AP-79: sub-6 plus the X-band IF, HS-202 mode V)
+This is the dual-band demo (sub-6 plus the X-band IF, in mode V)
 on the rig host `.26`, the bench as it stands. The earlier single-band CSI
 demo on rig B (`.64`) is a record of that bench, not a procedure to follow:
 `../../docs/archive/RIG_B_SINGLE_BAND_RUNBOOK.md`.
 
-## Part A: the dual-band demo (AP-79)
+## Part A: the dual-band demo
 
 Part A in one table, so you can go straight to the piece you need:
 
@@ -88,11 +88,12 @@ with `SOAPY_SDR_ROOT=<the A3 prefix> SOAPY_SDR_PLUGIN_PATH=` set (it plays a
 tone on each TX in turn, so run it with no sounder up). On this bench `.21`
 reads `looped pairs (rx:tx): 1:1` and `.22` reads `none`. Its tone sits near
 235 MHz, outside the filters, so it sees only the bare loop; the two-node links
-show in a run, as the UE's beacon lock and the BS's pilot. A tool that opens
-the radio without multi-tile sync, as `loopback_map.py` does, draws the ADC's
-calibration state at each start: on `.21` one sub-6 cable read 55 to 90 dB over
-the floor across such starts with nothing moved (9.91). Judge a weak link from
-several starts, or from a run, which always opens with multi-tile sync.
+show in a run, as the UE's beacon lock and the BS's pilot. From SoapyHoudiniSDR
+0.9.0 every stream opens under multi-tile sync, `loopback_map.py`'s included
+(an omitted `mts` means true, and `mts=false` is refused). Before it, the map
+opened its streams without it and drew the ADC's calibration state at each
+start: on `.21` one sub-6 cable read 55 to 90 dB over the floor across such
+starts with nothing moved (9.91). Judge a weak link from a run all the same.
 
 There is no X-band IF downlink and no attenuator in the chain (a 10 dB pad at
 each sub-6 receive end was tried and removed, 9.23 and 9.24). What each filter
@@ -149,16 +150,16 @@ The XUD1A is the reworked board (RF 9.5 GHz, LO 13.88 GHz). It needs:
    Levels (the software lane's measurements): with Table 7 the XUD1A loop
    reads about 22 dB stronger at RF 9.5 GHz than at 10 GHz (-32 against
    -54.5 dBm; the earlier "about 9.5 dB weaker at 10 GHz" of
-   `DEMO_VERIFICATION.md` 9.68 was the automatic doubler filter's low state,
-   SH-451). Through the whole chain a -12 dBFS tone reads -28 dBm at ADC_B
+   `DEMO_VERIFICATION.md` 9.68 was the automatic doubler filter's low
+   state). Through the whole chain a -12 dBFS tone reads -28 dBm at ADC_B
    with about 40 dB SNR in 100 MHz at attenuation 0. The sounder's MER through
    this chain is not measured yet: the first `-fe` run is that measurement.
-3. A config with `xband_frontend_static` (AP-86: the session holds the UE's
+3. A config with `xband_frontend_static` (the session holds the UE's
    board in static TX and the BS's in static RX; without it `.21`'s guarded
    channel plays silence): `files/houdini-dualband-xw-steer-slots-fe.json`
    (with slots mode) or `files/houdini-dualband-xw-steer-fe.json`. Within the
-   first minute the log shows `TDD_EXTPIN_SRC src=static,state=tx ...
-   applied=tx ... drive_allow_ch1=1` for the UE and `state=rx` for the BS.
+   first minute the log shows `TDD_EXTPIN_SRC src=static,state=tx -> STAT
+   ...,applied=tx,...;ch1:drive_allow=1` for the UE and `state=rx` for the BS.
    With no role these configs are refused at start; the cabled chain (A2)
    uses the configs without `-fe`.
 
@@ -201,20 +202,20 @@ The XUD1A is the reworked board (RF 9.5 GHz, LO 13.88 GHz). It needs:
   which hands it to its Check, Start and teardown; `demo_run.sh` takes the
   prefix as its fourth argument. Without it no radio opens. The setup check's
   stack line shows which one loaded: `host_version` must equal
-  `device_version` and be 0.8.0 or later (else a FAIL on the `lockstep` or
+  `device_version` and be 0.9.0 or later (else a FAIL on the `lockstep` or
   `release` line), and `host_build` should equal `device_build`
   (else a WARN; the build in that prefix differs from the nodes' only by
   documentation commits, so both nodes WARN on it). Read SoapyHoudiniSDR's
   `docs/RELEASE_NOTES.md` for the release before a deploy changes it.
 - **Host examples.** The teardown before each Start imports the SoapyHoudiniSDR
   host examples (`--examples`, default `~/repos/SoapyHoudiniSDR/host/examples`),
-  which must be 0.8.0 or newer, the release this code needs (the setup check's
+  which must be 0.9.0 or newer, the release this code needs (the setup check's
   `teardown` line WARNs on an older one): the teardown opens each radio with
   the examples' `houdini_setup`, and an older one may not open a newer radio.
   Keep the checkout at the radios' release as they move past it.
 - **Cores.** The sounder's `--core_map` places its threads by role and the
   main thread pins itself only after the radios start, so the plugin's BS
-  receive workers run on the housekeeping cores 0-9 (AP-81, 9.44). The launch
+  receive workers run on the housekeeping cores 0-9 (9.44). The launch
   (A4) puts the main thread on isolated core 16 and the UE's two TX pacers on
   isolated 18 and 19 (on the boot of 9.84 and 9.85, `.21`'s BS receive flow
   lands on core 15; A4 says how to check yours).
@@ -243,8 +244,11 @@ default topology, the swapped one; pick "Demo, cabled".
 options that change them):
 
 - `--http-host 0.0.0.0`: served on every address (A5);
-- `--configs labelled` and four `--replay` entries: the four demo configs and
-  the replays in the page's list (A8b);
+- `--configs labelled` and four `--replay` entries: the demo configs and the
+  replays in the page's list (A8b). The cabled demo comes in three uplink
+  modulations, "Demo, cabled" (QPSK), "Demo, cabled, 16-QAM" and "Demo,
+  cabled, 64-QAM": the same config but `ue_modulation`, which sets the UE's
+  uplink data slot; the constellation and its MER follow it;
 - `--soapy-root $HOME/houdini_hil`: the host plugin of the radios' release, for
   every config (A3);
 - `--topology files/topology-houdini-dualband-swap.json`: A2's cabled bench,
@@ -312,16 +316,18 @@ each antenna's MER samples (`mer.txt`) against its band's floor, 33 dB on
 sub-6 and 28 dB on the X-IF, by the median, and fails an antenna with no
 sample or with stale samples for most of the run; a dashboard session log has
 no samples, so there a tenth or more of the constellation records low is what
-fails a dead antenna. Underneath, `run_rung.sh` and `fstage_run.sh` (each taking `--soapy-root`, and `--sounder-arg=<flag>` for any further sounder
+fails a dead antenna. The low score reads QPSK only: a 16-QAM or 64-QAM
+session's log counts its records as not scored, so its verdict confirms that
+the uplink arrived and the page's MER is the read of each antenna. Underneath, `run_rung.sh` and `fstage_run.sh` (each taking `--soapy-root`, and `--sounder-arg=<flag>` for any further sounder
 flag) launch one sounder run with the logs and dumps that `rung_report.py` and
 `fstage_report.py` read; `reg_snap.py` reads the packet gate's fault
 counts before and after a run, and `gate_runs.py` the BS landing dumps
 (9.70).
 
-`demo_run.sh` starts the freeze watcher itself. HS-227 is fixed from fpga 1.32
-(A7) and the watcher stays as a cheap guard: it reads only the local log (no
-network traffic) and prints one line when any TX channel's `played` stops, or
-when the device reports `PLAYOUT FROZEN`. For a run started another way:
+`demo_run.sh` starts the freeze watcher itself. The TX playout freeze is fixed
+from fpga 1.32 (A7) and the watcher stays as a cheap guard: it reads only the
+local log (no network traffic) and prints one line when any TX channel's
+`played` stops, or when the device reports `PLAYOUT FROZEN`. For a run started another way:
 
 ```sh
 python3 tests/demo-verify/freeze_watch.py --run-dir $PWD/ap79_runs --tag <TAG> > /tmp/<TAG>_freeze.txt 2>&1 &
@@ -346,10 +352,10 @@ ssh -L 8080:localhost:8080 houdini@168.6.244.26
 ```
 
 then open `http://localhost:8080/`. Pick the config in the header list and
-press Start. With `--configs labelled` the list offers only the four demo
-configs, by their short `_label`: "Demo, cabled", "Demo, X-band chain",
-"Fallback 48 MHz, cabled" and "Fallback 48 MHz, X-band chain" (hover for the
-full description).
+press Start. With `--configs labelled` the list offers only the six demo
+configs, by their short `_label`: "Demo, cabled", "Demo, cabled, 16-QAM",
+"Demo, cabled, 64-QAM", "Demo, X-band chain", "Fallback 48 MHz, cabled" and
+"Fallback 48 MHz, X-band chain" (hover for the full description).
 
 ### A6. What good looks like
 
@@ -363,7 +369,7 @@ steered, cabled):
 | MER (15 s samples) | sub-6 33.8-38.8 dB, X-IF 28.3-33.2 dB | 9.85's 53 min run on 0.6.0: means 37.2 and 31.8 dB; 9.91's 10 min run on fpga 1.47 and 0.7.0: medians 35.2 and 29.8 dB, about 2 dB lower on both bands, not yet traced. The verdict's floors are 33 and 28 dB by the median (A4). A cold start (just after a node power cycle) swings for the first few minutes while the steering converges |
 | Constellation low | 0.0 % in every 300 s window | from the run report's CNS lines |
 | Beacon SNR at the UE | about 37-47 dB wired, fixed per bring-up | the sync card's `beacon SNR`; over the air the detector floor is 25 dB |
-| Pilot seat at the BS (`pilot_grid_off`) | -3 to +2, means near 0 | `tx_advance` 198 on fpga 1.44 and 0.6.0: means -0.1 to -0.4 in three bring-ups and -0.9 over an hour (9.86); -2 to +2 once settled, mean about -0.4, on fpga 1.47 and 0.7.0 (9.91). The margin is the burst's 32-sample zero pad on each side (`ofdm_tx_zero_prefix`, `ofdm_tx_zero_postfix`); A7 says what happens past it |
+| Pilot seat at the BS (`pilot_grid_off`) | -3 to +3, means near 0 (the 48 MHz fallback: 0 to +4, mean +1.4, 9.96) | `tx_advance` 3 on fpga 1.57 and SoapyHoudiniSDR 0.9.0: -2 to +3, mean +0.28 over a 150 s run (9.95). Before 0.9.0, `tx_advance` 198 on fpga 1.44 and 0.6.0: means -0.1 to -0.4 in three bring-ups and -0.9 over an hour (9.86); -2 to +2 once settled, mean about -0.4, on fpga 1.47 and 0.7.0 (9.91). The margin is the burst's 32-sample zero pad on each side (`ofdm_tx_zero_prefix`, `ofdm_tx_zero_postfix`); A7 says what happens past it |
 | BS frames per second | about 50 (slots config), about 57 (all-rx config) | from the HOUDINI_BS_RX lines |
 | End-of-run lines | `RX read check`: 0 lost in rx slots, 0 out of order, 0 time jumps; `AP-87 slot check`: 0 outside the rx slots; `RX_HOST_STATUS`: tdd_straddle 0, and on fpga 1.34 tdd_drop 0 (a TDD map the packets do not tile ends the stream, and the run with it) | anything nonzero is a finding, not noise |
 
@@ -375,11 +381,11 @@ steered, cabled):
   instance on the node, and its setup and its close reset state the run depends
   on (gains, and the X-band front end's static state). The dashboard's Check
   already refuses while a run is live. Run the setup check before Start.
-- **UE transmit timing on the host (SH-427) is solved** with the isolated layout
+- **UE transmit timing on the host is solved** with the isolated layout
   above: the pacer's worst wake over a 35 min run is about 0.3 ms (9.43-9.46).
   Read the installed host plugin's build id in the setup check before judging a
   run.
-- **A UE TX playout freeze (HS-227)** is fixed from bitstream 1.32: no freeze
+- **A UE TX playout freeze** is fixed from bitstream 1.32: no freeze
   in any demo-length run on 1.32 or later (9.57 to 9.71). On an older
   bitstream the UE's FPGA can stop playing its TX bank at a random time and
   judge every later packet late (9.44, 9.45); the BS then loses the UE's
@@ -394,7 +400,7 @@ steered, cabled):
   The control calls to the radios run on their own network (A1: a USB
   RTL8153B, `enx00e04c242668`, driver r8152, linked at 100 Mb/s). Never copy
   large files off the host during a run.
-- **Radio opens that time out (SH-442).** A launch sometimes cannot open the BS
+- **Radio opens that time out.** A launch sometimes cannot open the BS
   within the device timeout (`SoapyRPCUnpacker::recv() TIMEOUT` in the log).
   The sounder retries the open itself ("Radio open failed (attempt 1 of 2):
   ...; retrying", the cause after the colon); if every try fails ("no retry
@@ -406,12 +412,12 @@ steered, cabled):
   in four of seven long runs and MER fell from about 30 to 12-18 dB (sub-6) and
   9-12 dB (X-IF) (9.33, 9.34, 9.44, 9.45). The slots configs also remove each
   lane's residual offset before the FFT (`bs_cfo_pre_fft`) and widen the
-  steering deadband to 0.12 ppm (one DAC count moves about 0.19 ppm, SH-462).
+  steering deadband to 0.12 ppm (one DAC count moves about 0.19 ppm).
 - **Host timing.** One run in several shows a single UE TX late-release event of
   a frame or two mid-run with no visible effect (9.71). After a rig-host reboot
   with the pinning unchecked, the demo run had 25 such events, 63 frames in
   71 min (9.82): run `pacer_core_check.py` after every boot (A8c step 5). The
-  durable guard is keeping every NIC receive queue off the pacer cores (AP-106).
+  durable guard is keeping every NIC receive queue off the pacer cores.
 - **Egress counters.** Each radio's per-port egress drop counts, its one
   marked-frame count (a single count after the ports merge) and its count of
   frames drained while the data link was down are 64 bits, so nothing fills or
@@ -426,13 +432,22 @@ steered, cabled):
   egress is stalled now, and it stays until the next PL load. With
   an XUD1A attached, a boot follows A2b step 1: its 12 V off through the boot,
   on only after the PL has loaded, then the role.
-- **The pilot seat and `tx_advance`.** `tx_advance` 198 seats the UE's
+- **The pilot seat and `tx_advance`.** From SoapyHoudiniSDR 0.9.0 the stamps
+  name the converter instant, so the converters' latencies left the loop and
+  `tx_advance` fell from 198 to 3: at 3 the seat reads -2 to +3, mean +0.28, on
+  fpga 1.57 (9.95). What it holds is the part outside the converters
+  (cables, filters, the detector's conventions): it does not move with
+  converter settings, rates or fpga builds while every stream's
+  `*_CONVERTER_LATENCY` line (logged at each mode V bring-up) reads
+  `latency_src=table`, so re-derive it after a change of cables or filters,
+  for the X-band chain's first run, or when a stream reads another source.
+  Before 0.9.0, 198 seated the UE's
   burst at -0.1 to -0.9 samples (9.86) and about -0.4 on fpga 1.47 and 0.7.0
   (9.91), and the BS frame dumps show its pilot and uplink slots centred, the
   32-sample zero pad intact on each side (9.86). The value moves the seat one
-  sample per sample (a sweep from 158 to 218 read +39.4 to -20.0), and a
-  converter or release change can move the seat by tens of samples (9.85), so
-  re-derive after one. Past the pad the two sides differ: at -30 and earlier
+  sample per sample (a sweep from 158 to 218 read +39.4 to -20.0), and before
+  0.9.0 a converter or release change could move the seat by tens of samples
+  (9.85). Past the pad the two sides differ: at -30 and earlier
   the BS warns "the UE burst starts at the pilot slot's edge" and its seat pins
   at about -31, the device's cut taking the head; at +30 and later it warns
   "the UE burst runs to the pilot slot's far edge" and the seat reads true,
@@ -446,30 +461,33 @@ steered, cabled):
   That is not a `tx_advance` error; read the seat once the offset has
   settled. Re-derive after any cabling, converter or stack change: the
   configs' `_tx_advance_note` gives the procedure.
-- **Late UE TX in the minute after the hourly update check.** The rig host's
+- **Late UE TX in the minutes after the hourly update check.** The rig host's
   DGX Dashboard (`dgx-dashboard-admin`) checks for updates every hour, at the
   minute and second of the rig host's boot (hh:26:39 on the boot of 9.84 to
-  9.91; `systemctl show -p ActiveEnterTimestamp dgx-dashboard-admin` gives
-  it): `apt
+  9.91, hh:00:30 on the boot of 9.95 and 9.96; `systemctl show -p
+  ActiveEnterTimestamp dgx-dashboard-admin` gives it): `apt
   update`, `apt list --upgradable`, `apt dist-upgrade -s`, then about fifteen
   `mstflint` queries of the ConnectX data NIC and `nvidia-smi` over the next
   minute. Every late-TX burst of 9.85 and 9.86 fell inside that minute, while
   the queries ran, and none outside it (in 9.86's hour run each late window
-  held an `mstflint` start); so did two of 9.84's three. A link-health
-  WARN on the UE's TX in the minute after the firing is this, not the radios. Stopping the service
-  for a demo (`sudo systemctl stop dgx-dashboard-admin`, the owner's call)
-  should remove it; that is not measured yet.
+  held an `mstflint` start); so did two of 9.84's three. On fpga 1.57 and
+  0.9.0 both of 9.96's fell later, 1.5 to 2 min after the firing, and none in
+  about 45 min of the demo config away from it. A link-health WARN on the
+  UE's TX in the first two minutes after the firing is this, not the radios.
+  Stopping the service for a demo (`sudo systemctl stop dgx-dashboard-admin`,
+  the owner's call) should remove it; that is not measured yet.
 
 ### A8. Stopping and recovery
 
 - Stop from the dashboard, or Ctrl+C on the backend (it stops the sounder's
   whole process group).
 - A TX playout freeze (A7): Stop, then Start. The new run's stream setup clears it.
-- The BS's sub-6 receive degraded from the very start of a run, with the log line
-  `ADC0 SUBADC_DCDR STILL set after 4 attempts, proceeding`: the ADC's bring-up
-  retry ran out (SH-227; `.22` needed its fourth and last attempt once). Stop,
-  then Start: a fresh open reruns the tile bring-up (every retry so far came up
-  healthy within four attempts; the recovery itself is inferred, not tested).
+- A run that does not start because the RX setup was refused, the refusal naming
+  an ADC block still latched (`SUBADC_DCDR`) after its eighth start-up attempt:
+  the ADC's bring-up retry ran out. From SoapyHoudiniSDR 0.9.0 the device
+  restarts the tile up to eight times and then refuses the setup by name, where
+  older releases ran the channel latched and degraded. Start again once no other
+  stream holds that tile: a fresh setup reruns the tile bring-up.
 - A bring-up that stops with `the TDD ladder's TX clear failed`, or a teardown
   that prints `TDD_CMD tx_clear: ...` and FAILs: the radio did not clear its
   TX channels, and its text says why. The radio judges the clear itself and
@@ -484,9 +502,12 @@ steered, cabled):
   node's PL was loaded, and the count stays until the next load, so it does
   not say the node is stalled now: report it, and if a run then shows no
   samples from that node although its link is up, reload its PL or reboot it.
-  An `egress` FAIL that says the status lacks a field is a radio on an older
-  gateware and device software than this code reads. A FAIL on the status
-  read itself: run the check again.
+  An `egress` FAIL that says the status lacks a field names the cause in its
+  advice: a status in the form before SoapyHoudiniSDR 0.9.0 is a radio on an
+  older gateware and device software than this code reads; any other missing
+  field may be one bad read, so run the check again, and if it persists the
+  radio runs a pair this code does not read (newer or older). A FAIL on the
+  status read itself: run the check again.
 - A radio still held by an old sounder: the setup check names its pid; stop that
   run or `kill -INT <pid>`, the sounder's own stop (a plain `kill` skips its
   end-of-run checks and leaves the clock steered). Only if it has not exited
@@ -551,6 +572,17 @@ quarter of the beacons to nearby emitters (`DEMO_VERIFICATION.md` 9.62 to
 
 ### A8c. Demo day: bring-up at the venue (in order)
 
+**The day before: an automated rehearsal.** With the dashboard up (step 4),
+`python3 tests/demo-verify/dashboard_rehearsal.py --run-s 180 --again-s 60`
+presses the page's buttons through its own API, as an operator would: Check,
+Start, Stop, then Start again after the Stop. Each step prints a PASS or FAIL
+line: the sounder running on its first attempt, every antenna card updating,
+an MER after the warm-up, the client's sync on the page, nothing left running
+after Stop. Then stop the dashboard and run `two_node_kit.sh pre` and `demo`
+(`tests/demo-verify/two_node_kit.sh`, its head gives the arguments; `CONF_FILE`
+runs it on the 48 MHz fallback) for the 600 s run and the packet gate's counts.
+`run_summary.py` reads each Start's log in the dashboard's log directory.
+
 **The demo build:** develop in
 `~/repos/HoudiniLab-rxwin` (the X-band at 270 RB beside the sub-6 at 133 RB,
 steered, the BS receiving only its rx slots): cabled, config
@@ -594,7 +626,10 @@ lacks (A1), so here steps 3 and 4 run by hand.
 
    Ready, no egress FAIL on either node (an egress WARN on a stall count is
    history, see the caveats), the stacks match (A3 says which
-   `plugin build` WARNs to expect). A stack FAIL reading
+   `plugin build` WARNs to expect). A `teardown` WARN naming the host
+   examples' release means the rig host's SoapyHoudiniSDR checkout is older
+   than the radios' release: pass `--examples <a checkout of that
+   release>/host/examples` to this check and to `demo_dashboard.sh` (step 4). A stack FAIL reading
    `SoapyRPCUnpacker::recv() TIMEOUT` is a slow first open after a server
    restart: run it again (twice in a row has happened, 9.70). An egress FAIL
    needs that node's PL reload or reboot.

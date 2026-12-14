@@ -7,7 +7,9 @@ prints it is named, so a change to a log line is one change here.
                 (tx<ch>.<counter> for a TX stream), a gateware reload between
                 two reads as "PL reloaded (<name> <before> -> <after>)";
                 link_health.h line() gives the other item forms alarm_kinds reads.
-  CNS summary   recorder_worker.cc: "CNS score ... at frame F (D datagrams, L low)".
+  CNS summary   recorder_worker.cc: "CNS score ... at frame F (D datagrams, L low)";
+                a 16/64-QAM run, which the score does not read, prints
+                "CNS 16-QAM at frame F (D datagrams, not scored)" and L is None.
                 D and L are cumulative, so the last summary is the run's total.
                 The per-event warning's "low occurrence K of D" is throttled on
                 powers of two (AP-58): it is not a count and is not read.
@@ -18,8 +20,8 @@ from collections import Counter
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 LINK_HEALTH = re.compile(r"\b(UE|BS) \S+ link health: .*")
 TX_INCREMENT = re.compile(r"(tx\d\.\w+) \+(\d+)")
-CNS_SUMMARY = re.compile(r"\((\d+) datagrams, (\d+) low\)")
-ALARM_ITEM = re.compile(r"((?:tx|rx)\d\.\w+ \+\d+|(?:egress|host)\.\w+ \+\d+|preflight new FAIL [^|;]+"
+CNS_SUMMARY = re.compile(r"\((\d+) datagrams, (?:(\d+) low|not scored)\)")
+ALARM_ITEM = re.compile(r"((?:tx|rx)\d\.\w+ \+\d+|(?:egress|host|link|ingress)\.\w+ \+\d+|preflight new FAIL [^|;]+"
                         r"|PL reloaded(?= \()"
                         r"|(?:rx|tx)_\w+ \+[1-9]\d*)")
 
@@ -44,15 +46,25 @@ def tx_totals(lines):
 
 
 def cns_summaries(lines):
-    """[(line index, datagrams, low)], one per CNS summary line, in log order."""
-    return [(i, int(m.group(1)), int(m.group(2))) for i, l in enumerate(lines)
+    """[(line index, datagrams, low)], one per CNS summary line, in log order;
+    low is None on a line that was not scored (16/64-QAM)."""
+    return [(i, int(m.group(1)), None if m.group(2) is None else int(m.group(2))) for i, l in enumerate(lines)
             for m in [CNS_SUMMARY.search(l)] if m]
 
 
 def cns_total(lines):
-    """(datagrams, low) from the last CNS summary, or None when there is none."""
+    """(datagrams, low) from the last CNS summary, or None when there is none;
+    low is None when the run's constellation was not scored."""
     s = cns_summaries(lines)
     return s[-1][1:] if s else None
+
+
+def cns_low_text(total):
+    """cns_total's (datagrams, low) as a report column: 'low/datagrams', 'not
+    scored/datagrams' for a 16/64-QAM run, 'none' with no summary."""
+    if total is None:
+        return "none"
+    return "%s/%d" % ("not scored" if total[1] is None else total[1], total[0])
 
 
 def alarm_kinds(lines):

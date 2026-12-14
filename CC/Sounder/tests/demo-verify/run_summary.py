@@ -22,6 +22,8 @@ import glob, os, re, statistics as st, sys
 from collections import Counter
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sounder_log import ANSI, alarm_kinds, cns_total  # noqa: E402,F401  alarm_kinds: rung_report and the test read it here too
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "csi_gui"))
+from houdini_report import parse_report  # noqa: E402  the reports' one reader
 
 # "Radio open failed (attempt k of n): <cause>" is the in-process retry of a
 # slow or refused open (8.127, 8.131; logs before it read "Radios Not Found"): a
@@ -114,9 +116,14 @@ def verdict(L, mer=None):
     if not cns or cns[0] == 0:
         out.append(("FAIL", "BS: no constellation record (no CNS summary with datagrams): no UE uplink reached the "
                             "CSI view"))
-    elif cns[1] >= CNS_LOW_FAIL * cns[0]:
+    elif cns[1] is not None and cns[1] >= CNS_LOW_FAIL * cns[0]:
         out.append(("FAIL", "BS: %d of %d constellation records low (%.1f %%): an antenna carries no usable data"
                             % (cns[1], cns[0], 100.0 * cns[1] / cns[0])))
+    elif cns[1] is None and mer is None:
+        # A dashboard session's 16/64-QAM log: neither the low score nor
+        # mer.txt judges an antenna, so a dead one passes unless this says so.
+        out.append(("WARN", "BS: %d constellation records, not scored (16/64-QAM) and no mer.txt: no antenna's data "
+                            "was judged here, the page's MER per antenna is the read" % cns[0]))
     # Per antenna (AP-117): the dashboard's MER samples, each antenna against
     # its band's floor. The median rides out a cold start's first minutes.
     if mer is not None:
@@ -178,7 +185,10 @@ def verdict(L, mer=None):
         if not hs:
             out.append(("FAIL", "BS: no RX_HOST_STATUS line in a slots-mode run"))
         for l in hs:
-            kv = dict(re.findall(r"(\w+)=(\d+)", l))
+            # The device-wide group holds the totals; each ch<N>: group repeats
+            # the names for its lane (0.9.0's grammar), so only the totals count.
+            totals = parse_report(l.split("RX_HOST_STATUS", 1)[1])[0]
+            kv = {k: v for k, v in totals.items() if v.isdigit()}
             gone = [k for k in host if k not in kv]
             if gone:
                 out.append(("FAIL", "BS: RX_HOST_STATUS lacks %s (a host plugin other than the validated one?)"
@@ -207,13 +217,41 @@ def verdict(L, mer=None):
                       ("late_refusals", "late TX writes refused by the host (send the window to the software lane)")):
         peak = {}
         for l in L:
-            for ch, v in re.findall(r"\b%s_ch(\d)=(\d+)" % key, l):
-                peak[ch] = max(peak.get(ch, 0), int(v))
+            for ch, grp in re.findall(r"\bch(\d+):([^;\s]*)", l):
+                m = re.search(r"(?:^|,)%s=(\d+)" % key, grp)
+                if m:
+                    peak[ch] = max(peak.get(ch, 0), int(m.group(1)))
         if any(peak.values()):
             out.append(("WARN", what + ": " + ", ".join("ch%s %d" % kv for kv in sorted(peak.items()))))
     n = sum("Write rejected: HAS_TIME stamp" in l for l in L)
     if n:
         out.append(("WARN", "%d 'Write rejected: HAS_TIME stamp' lines (send the window to the software lane)" % n))
+    # From SoapyHoudiniSDR 0.9.0 the stamps name the converter instant: the device
+    # takes each stream's converter latency out of them, so tx_advance (the pilot
+    # seat) holds only while every stream's latency comes from the device's table.
+    # Each mode V bring-up logs both directions' records; any other source names
+    # the stream whose seat may have moved.
+    # A record that could not be read, or that names no source, confirms
+    # nothing either. A retried open logs its records again: the last one for
+    # each node and direction is the one the run used.
+    last = {}
+    for l in L:
+        m = re.search(r"\b(BS|UE) (\S+) mode V: (RX|TX)_CONVERTER_LATENCY (?:->\s*(.*)|unreadable: (.*))$", l)
+        if not m:
+            continue
+        who = "%s %s %s" % m.group(1, 2, 3)
+        groups = parse_report(m.group(4))[1] if m.group(5) is None else {}
+        issues = set()
+        if not groups:
+            issues.add("%s %s" % (who, "unreadable" if m.group(5) is not None else "no stream in the record"))
+        for lab, f in groups.items():
+            if f.get("latency_src") != "table":
+                issues.add("%s %s latency_src=%s" % (who, lab, f.get("latency_src", "(none)")))
+        last[who] = issues
+    off = set().union(*last.values())
+    if off:
+        out.append(("WARN", "a converter latency not from the device's table, so the pilot seat (tx_advance) may "
+                            "have moved: " + "; ".join(sorted(off))))
     return out
 
 

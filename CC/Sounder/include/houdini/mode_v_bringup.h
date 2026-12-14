@@ -49,6 +49,7 @@
 #include <tuple>
 
 #include "houdini/link_health.h"
+#include "houdini/report.h"
 #include <cstdlib>
 #include <chrono>
 #include <limits>
@@ -157,60 +158,35 @@ inline std::map<size_t, std::string> chanList(const std::string& raw) {
   }
   return out;
 }
-/// One field of one block of RFDC_ADC_CAL '0.0:dither=on,cal=mode2,.. 0.1:..':
-/// the value of `key` in the entry for `addr` ("<tile>.<block>"), or "".
+/// One field of one block of RFDC_ADC_CAL 'adc0.0:dither=on,cal=mode2,..;adc0.1:..':
+/// the value of `key` in the group for `addr` ("<tile>.<block>"), or "".
 inline std::string blockField(const std::string& raw, const std::string& addr, const std::string& key) {
-  size_t p = raw.find(addr + ":");
-  while (p != std::string::npos && p > 0 && raw[p - 1] != ' ') p = raw.find(addr + ":", p + 1);
-  if (p == std::string::npos) return "";
-  const size_t end = std::min(raw.find(' ', p), raw.size());
-  const std::string entry = raw.substr(p + addr.size() + 1, end - p - addr.size() - 1);
-  size_t q = 0;
-  while (q < entry.size()) {
-    const size_t e = std::min(entry.find(',', q), entry.size());
-    const std::string kv = entry.substr(q, e - q);
-    if (kv.rfind(key + "=", 0) == 0) return kv.substr(key.size() + 1);
-    q = e + 1;
-  }
-  return "";
+  return houdini::report::parse(raw).get("adc" + addr, key);
 }
 
-/// One `key=value` field of a readback whose fields are separated by spaces,
-/// commas, semicolons or newlines (TDD_EXTPIN_STAT), or "" when absent. The
-/// key matches whole: `drive_allow` never matches `drive_allow_ch0=`.
-inline std::string kvField(const std::string& raw, const std::string& key) {
-  size_t p = 0;
-  while (p < raw.size()) {
-    const size_t e = std::min(raw.find_first_of(" ,;\t\r\n", p), raw.size());
-    const std::string tok = raw.substr(p, e - p);
-    if (tok.size() > key.size() && tok.compare(0, key.size(), key) == 0 && tok[key.size()] == '=')
-      return tok.substr(key.size() + 1);
-    p = e + 1;
-  }
-  return "";
-}
-
-/// AP-86: whether TDD_EXTPIN_STAT shows the static source applied in `state`
-/// (tx or rx) and settled, and every channel in `tx` allowed to drive. `why`
-/// names the first miss.
+/// AP-86: whether TDD_EXTPIN_STAT ('..,src_applied=static,applied=tx,seq_busy=0,..;
+/// ch0:drive_allow=1;..') shows the static source applied in `state` (tx or rx)
+/// and settled, and every channel in `tx` allowed to drive. `why` names the
+/// first miss.
 inline bool extpinStaticOk(const std::string& stat, const std::string& state, const std::vector<size_t>& tx,
                            std::string* why) {
-  if (kvField(stat, "src_applied") != "static") {
-    *why = "src_applied=" + kvField(stat, "src_applied");
+  const houdini::report::Report r = houdini::report::parse(stat);
+  if (r.get("src_applied") != "static") {
+    *why = "src_applied=" + r.get("src_applied");
     return false;
   }
-  if (kvField(stat, "applied") != state) {  // a board static in the WRONG state passes the rest
-    *why = "applied=" + kvField(stat, "applied") + ", wanted " + state;
+  if (r.get("applied") != state) {  // a board static in the WRONG state passes the rest
+    *why = "applied=" + r.get("applied") + ", wanted " + state;
     return false;
   }
-  if (kvField(stat, "seq_busy") != "0") {
-    *why = "seq_busy=" + kvField(stat, "seq_busy");
+  if (r.get("seq_busy") != "0") {
+    *why = "seq_busy=" + r.get("seq_busy");
     return false;
   }
   for (size_t ch : tx) {
-    const std::string k = "drive_allow_ch" + std::to_string(ch);
-    if (kvField(stat, k) != "1") {
-      *why = k + "=" + kvField(stat, k);
+    const std::string label = "ch" + std::to_string(ch);
+    if (r.get(label, "drive_allow") != "1") {
+      *why = label + ":drive_allow=" + r.get(label, "drive_allow");
       return false;
     }
   }
@@ -481,6 +457,16 @@ inline PostSetup postSetupCheck(SoapySDR::Device& dev, const Result& r) {
   ps.irq_count = dev.readSetting("RFDC_INTR_FIRE_COUNT");
   ps.log.push_back("RFDC_PREFLIGHT after the setups -> " + ps.preflight);
   ps.log.push_back("RFDC_INTR_FIRE_COUNT -> " + ps.irq_count);
+  // From 0.9.0 the stamps name the converter instant, the device taking these
+  // latencies out of them: tx_advance holds only while each stream reads
+  // latency_src=table, so every mode V bring-up records them.
+  for (const char* key : {"RX_CONVERTER_LATENCY", "TX_CONVERTER_LATENCY"}) {
+    try {
+      ps.log.push_back(std::string(key) + " -> " + dev.readSetting(key));
+    } catch (const std::exception& e) {
+      ps.log.push_back(std::string(key) + " unreadable: " + e.what());
+    }
+  }
   // Informational at this point: the bring-up latches benign flags (SH-372
   // class) that read FAIL until cleared after activate. The judged verdict is
   // the link-health baseline, taken after that clear.

@@ -19,7 +19,7 @@ namespace houdini {
 namespace rxpkt {
 
 constexpr size_t kBeatSamples = 16;        ///< 8 words x 2 sc16 samples
-constexpr size_t kOverheadBytes = 58;      ///< Eth 14 + IP 20 + UDP 8 + framer 16
+constexpr size_t kOverheadBytes = 62;      ///< Eth 14 + IP 20 + UDP 8 + stream header 20 (0.9.0)
 constexpr size_t kBytesPerSample = 4;      ///< sc16
 constexpr size_t kDefaultMtu = 8192;
 constexpr double kTickHz = 122.88e6;     ///< the device's timestamp clock

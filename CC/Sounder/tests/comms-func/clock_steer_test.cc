@@ -77,8 +77,8 @@ struct FakeNode {
       --fail_reads;
       return "";
     }
-    return std::string("holdover=") + (held ? "1" : "0") + " man_dac=" + std::to_string(dac) + " rb_dac=" + std::to_string(dac) +
-           " pll1_locked=1 ref=" + ref + " cal_dac=" + std::to_string(cal) + " offset=" + std::to_string(dac - cal);
+    return std::string("holdover=") + (held ? "1" : "0") + ",man_dac=" + std::to_string(dac) + ",rb_dac=" + std::to_string(dac) +
+           ",pll1_locked=1,ref=" + ref + ",cal_dac=" + std::to_string(cal) + ",offset=" + std::to_string(dac - cal);
   }
   bool write(const std::string& v) {
     // Only the push is slow: a slow release would let a push still in flight
@@ -132,7 +132,7 @@ static double landed(ClockSteerSession& s) {
 static void sessionTests() {
   using houdini::sync::clockAdjCode;
   using houdini::sync::clockAdjField;
-  const std::string st = "holdover=1 man_dac=410 rb_dac=410 pll1_locked=1 ref=calibrated cal_dac=408 offset=2";
+  const std::string st = "holdover=1,man_dac=410,rb_dac=410,pll1_locked=1,ref=calibrated,cal_dac=408,offset=2";
   // Fails under: matching the key anywhere (every "dac=" here is the tail of a longer name).
   check(clockAdjField(st, "rb_dac") == "410" && clockAdjField(st, "dac").empty(),
         "CLOCK_ADJ fields are read by their whole name (mutation: no word boundary, 'dac' reads 410)");

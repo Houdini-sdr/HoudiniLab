@@ -56,6 +56,33 @@ try:
     check("late-release lines: stream 1: 1" in out and "UE totals: tx0.late +7, tx0.under +2" in out
           and "CNS low 7/900" in out,
           "late_release_report prints the stream, the UE's totals only and the CNS low (mutation: count the BS's)")
+
+    # A 16/64-QAM run: recorder_worker.cc prints its count unscored.
+    Q = [l for l in L if "CNS score" not in l] + [
+        "57:000009 INFOR: CNS 16-QAM at frame 553 (512 datagrams, not scored): the score reads QPSK only",
+        "57:000010 INFOR: CNS 16-QAM at frame 1108 (1024 datagrams, not scored): the score reads QPSK only"]
+    check(sl.cns_summaries(Q)[-2:] == [(len(Q) - 2, 512, None), (len(Q) - 1, 1024, None)]
+          and sl.cns_total(Q) == (1024, None),
+          "an unscored 16/64-QAM summary is read with its count and no low (mutation: the pattern reads only "
+          "'L low', so a QAM run has no total): %s" % sl.cns_summaries(Q))
+    check(sl.cns_low_text(sl.cns_total(Q)) == "not scored/1024" and sl.cns_low_text(sl.cns_total(R)) == "7/900"
+          and sl.cns_low_text(None) == "none",
+          "a report's CNS column reads 'not scored' for an unscored run (mutation: '%%s/%%d' on the raw low, "
+          "'None/1024'): %s" % sl.cns_low_text(sl.cns_total(Q)))
+    qlog = os.path.join(d, "qam.log")
+    open(qlog, "w").write("\n".join(Q) + "\n")
+    qrun = os.path.join(d, "D2_010203")
+    os.makedirs(qrun)
+    shutil.copy(qlog, os.path.join(qrun, "D2_010203.log"))
+    p = subprocess.run([sys.executable, os.path.join(HERE, "demo_report.py"), qrun], capture_output=True, text=True)
+    check(p.returncode == 0 and "CNS total: 1024 datagrams, not scored" in p.stdout,
+          "demo_report prints an unscored run's count (mutation: the window arithmetic on a None low): %s"
+          % (p.stdout[-200:] + p.stderr[-300:]))
+    p = subprocess.run([sys.executable, os.path.join(HERE, "late_release_report.py"), qlog],
+                       capture_output=True, text=True)
+    check(p.returncode == 0 and "CNS low not scored, 1024 datagrams" in p.stdout,
+          "late_release_report prints an unscored run's count (mutation: '%%d' on a None low): %s"
+          % (p.stdout[-200:] + p.stderr[-300:]))
 finally:
     shutil.rmtree(d, ignore_errors=True)
 print("%d failure(s)" % fails); sys.exit(1 if fails else 0)

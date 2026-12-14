@@ -44,7 +44,8 @@ def main(path):
           sum("UE PILOT LOST" in l for l in L), sum(bool(re.search(r"escalat(e|ion) (to|#)|ESCALAT", l)) for l in L)))
     print("BS no-UE-burst skips >= %d; LTS-untrusted >= %d; CNS low %s" % (
           last_occ("no UE burst in frame read"), last_occ("failed the LTS check"),
-          (lambda t: "%d of %d (summary)" % (t[1], t[0]) if t else "none")(cns_total(L))))
+          (lambda t: ("not scored (%d datagrams)" % t[0] if t[1] is None else "%d of %d (summary)" % (t[1], t[0]))
+           if t else "none")(cns_total(L))))
     ev = [(int(m.group(1)), int(m.group(2))) for l in L for m in [re.search(r"UE pilot burst: scheduled (\d+) frames up to (\d+)", l)] if m]
     if len(ev) > 2:
         fr = 122880.0
