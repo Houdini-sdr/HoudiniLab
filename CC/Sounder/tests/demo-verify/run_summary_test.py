@@ -160,6 +160,15 @@ w = [t for lv, t in rs.verdict(GOOD + [LAT % "fabric"]) if lv == "WARN"]
 check(len(w) == 1 and "UE 192.168.10.21 TX ch1 latency_src=fabric" in w[0] and "ch0" not in w[0],
       "a stream whose converter latency is not the table's warns, naming the node, direction and channel "
       "(mutations: latency_src not read, or read from the device group): %s" % w)
+w = [t for lv, t in rs.verdict(GOOD + [LAT.replace(",latency_src=%s", "")]) if lv == "WARN"]
+check(len(w) == 1 and "TX ch1 latency_src=(none)" in w[0] and "ch0" not in w[0],
+      "a stream whose record names no source warns (mutation: a missing latency_src taken as the table): %s" % w)
+UNR = "57:3 INFOR: BS 192.168.10.22 mode V: RX_CONVERTER_LATENCY unreadable: remote call timed out"
+EMPTY = "57:3 INFOR: BS 192.168.10.22 mode V: TX_CONVERTER_LATENCY -> "
+w = [t for lv, t in rs.verdict(GOOD + [UNR, EMPTY]) if lv == "WARN"]
+check(len(w) == 1 and "BS 192.168.10.22 RX unreadable" in w[0] and "BS 192.168.10.22 TX no stream in the record" in w[0],
+      "an unreadable or empty latency record warns, naming the node and direction (mutations: the unreadable form "
+      "not matched, or a record with no stream read as clean): %s" % w)
 K2 = rs.alarm_kinds([
     "57:4 WARNG: UE x link health: [UE x] 5.0 s: irq 1/s, preflight FAIL TX1:late=11: preflight new FAIL TX1:late=11 | app: rx_err +0, rx_short +0, rx_pad +0, tx_short +0, tx_sat +0",
     "57:5 WARNG: UE x link health: [UE x] 5.0 s: irq 1/s, preflight FAIL TX1:late=11: preflight new FAIL TX1:late=11; tx1.late +3 | app: rx_err +0, rx_short +0, rx_pad +0, tx_short +0, tx_sat +0"])
@@ -232,6 +241,14 @@ nb = rs.verdict(GOOD, mer([36.0], [31.0]))
 check(any(lv == "WARN" and "no per-antenna MER floor" in t for lv, t in nb) and "FAIL" not in [lv for lv, _ in nb],
       "MER samples with no band line warn that the floors were not judged, and the X-IF's 31 dB fails no sub-6 "
       "floor (mutation: antennas assumed sub-6): %s" % nb)
+qw = [t for lv, t in rs.verdict(qam) if lv == "WARN"]
+check(len(qw) == 1 and "not scored" in qw[0] and "no mer.txt" in qw[0],
+      "a 16/64-QAM session log, with no MER samples, warns that no antenna was judged (mutation: the unscored "
+      "WARN dropped): %s" % qw)
+qm = rs.verdict(qam + MODEV, mer([35.5, 35.4, 36.0, 36.2], [30.9, 30.6, 31.9, 31.0]))
+check(not any("no mer.txt" in t for _, t in qm) and "FAIL" not in [lv for lv, _ in qm],
+      "with MER samples beside it a 16/64-QAM run is judged per antenna and does not warn (mutation: the WARN on "
+      "every unscored run): %s" % qm)
 def stale_mer(n_fresh, n_stale):
     """mer_sampler lines: the sub-6 fresh throughout, the X-IF fresh n_fresh times, then STALE at its last value."""
     return ["18:%02d:00 UTC /ant/0/cns MER 36.0 dB, EVM 1.58 %%, 14064 pts, frame %d, age 9 ms; /ant/1/cns %sMER 31.0 dB, "

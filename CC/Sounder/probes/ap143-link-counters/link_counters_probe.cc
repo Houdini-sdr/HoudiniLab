@@ -25,6 +25,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <string>
 #include <thread>
@@ -32,13 +33,20 @@
 #include "houdini/link_health.h"
 
 int main(int argc, char** argv) {
-  if (argc < 2) {
-    std::fprintf(stderr, "usage: link_counters_probe <node address> [<port>]\n");
+  const bool watch = argc > 2 && std::string(argv[2]) == "watch";
+  int watch_s = 0;
+  if (watch) {
+    char* end = nullptr;
+    watch_s = argc == 4 ? static_cast<int>(std::strtol(argv[3], &end, 10)) : 0;
+    if (end == nullptr || *end != '\0' || watch_s <= 0) watch_s = 0;
+  }
+  if (argc < 2 || argc > 4 || (watch && watch_s == 0) || (!watch && argc > 3)) {
+    std::fprintf(stderr,
+                 "usage: link_counters_probe <node address> [<port, default 55132>]\n"
+                 "       link_counters_probe <node address> watch <seconds>\n");
     return 2;
   }
   const std::string ip = argv[1];
-  const bool watch = argc > 3 && std::string(argv[2]) == "watch";
-  const int watch_s = watch ? std::stoi(argv[3]) : 0;
   const std::string port = !watch && argc > 2 ? argv[2] : "55132";
   SoapySDR::Kwargs args = {{"driver", "houdinisdr"},
                            {"remote", "tcp://" + ip + ":" + port},
@@ -75,8 +83,9 @@ int main(int argc, char** argv) {
         const std::string st = houdini::report::parse(dev->readSetting("LINK_STATUS")).get("state");
         std::printf("%s link %-7s %s\n", hms, st.c_str(), r.line().c_str());
         std::fflush(stdout);
+        // the monitor writes "unreadable (...)" when the LINK_FALL read fails: no record
         const bool fell = r.increases.count("link.events") == 1 && r.increases.at("link.events") == 1 &&
-                          !r.link_fall.empty();
+                          !r.link_fall.empty() && r.link_fall.rfind("unreadable (", 0) != 0;
         falls += fell ? 1 : 0;
         others += static_cast<int>(r.increases.size()) - (fell ? 1 : 0) + (r.pl_reload.empty() ? 0 : 1);
       }
@@ -90,6 +99,7 @@ int main(int argc, char** argv) {
     }
   } catch (const std::exception& e) {
     std::printf("FAIL  the probe threw: %s\n", e.what());
+    rc = 1;
   }
   if (dev != nullptr) SoapySDR::Device::unmake(dev);
   return rc;

@@ -12,11 +12,15 @@ The steps, each one a button on the page:
      first attempt;
   4. for --run-s, the page's live feed (/stream): every antenna the run names
      keeps updating (no card stale past the warm-up) with an MER, and the
-     client's sync record reads locked; the sounder never restarts;
-  5. Stop: the state reads stopped and no sounder is left;
+     client's sync record is on the page (its states and beacon SNR are
+     printed, not judged); the sounder never restarts;
+  5. Stop: the state reads stopped and no sounder process is left on the
+     host this runs on (run it on the rig host: through a tunnel that check
+     reads the wrong machine);
   6. Start again and --again-s of the same checks (the re-arm after a Stop),
      then Stop.
 Exit 0 when every step passed, 1 otherwise; each verdict line says which.
+A session that ends early (a failed step, an API error) still sends Stop.
 It opens no radio itself: everything goes through the dashboard.
 """
 import argparse
@@ -26,6 +30,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 
 
@@ -142,10 +147,33 @@ def no_sounder():
 
 
 def session(base, conf, secs, v, tag, warmup):
-    st0 = get(base + "/control")
     code, ans = post(base, "start", conf)
     if not v.line(code == 202, "%s: Start accepted (%s %s)" % (tag, code, ans)):
         return
+    stopped = False
+    try:
+        watch_run(base, secs, v, tag, warmup)
+        code, ans = post(base, "stop", None)
+        stopped = True
+        st = wait_state(base, ("stopped",), 60)
+        time.sleep(2)
+        clear = no_sounder()
+        v.line(code == 202 and st.get("state") == "stopped" and clear,
+               "%s: Stop: state %s, %s" % (tag, st.get("state"), "no sounder process on this host" if clear
+                                           else "A SOUNDER PROCESS IS LEFT ON THIS HOST"))
+    except (OSError, ValueError) as e:  # an HTTP error, a timeout, a body that is not JSON
+        v.line(False, "%s: the dashboard's API failed: %r" % (tag, e))
+    finally:
+        if not stopped:
+            try:
+                code, ans = post(base, "stop", None)
+                print("      %s: Stop sent on the way out (%s %s)" % (tag, code, ans), flush=True)
+            except (OSError, ValueError) as e:
+                print("      %s: Stop on the way out failed (%r): STOP THE SOUNDER ON THE PAGE" % (tag, e), flush=True)
+
+
+def watch_run(base, secs, v, tag, warmup):
+    """Steps 3 and 4 of one session: the start, then the run on the page."""
     st = wait_state(base, ("running",), 240, bad=("check failed", "gave up", "exited"))
     chk = st.get("check") or {}
     if not v.line(st.get("state") == "running",
@@ -187,11 +215,6 @@ def session(base, conf, secs, v, tag, warmup):
         print("INFO  %s: sync tid %s states %s, SNR median %s" % (
             tag, k, s["states"], "%.1f dB" % snr[len(snr) // 2] if snr else "none"))
     v.line(bool(sync), "%s: the client's sync record on the page" % tag)
-    code, ans = post(base, "stop", None)
-    st = wait_state(base, ("stopped",), 60)
-    time.sleep(2)
-    v.line(code == 202 and st.get("state") == "stopped" and no_sounder(),
-           "%s: Stop: state %s, %s" % (tag, st.get("state"), "no sounder left" if no_sounder() else "A SOUNDER IS LEFT"))
 
 
 def main():
@@ -209,14 +232,22 @@ def main():
     base = a.url.rstrip("/")
     v = Verdict()
 
-    st = {}
+    st, why = {}, None
     for _ in range(60):
         try:
             st = get(base + "/control")
             break
-        except OSError:
+        except urllib.error.HTTPError as e:  # an answer: a refusal (403 for a host name) is not retried
+            try:
+                why = "HTTP %d: %s" % (e.code, json.load(e).get("error"))
+            except ValueError:
+                why = "HTTP %d" % e.code
+            break
+        except OSError as e:  # not up yet
+            why = "no answer from %s: %r" % (base, e)
             time.sleep(1)
-    if not v.line(st.get("enabled") is True, "the page's controls answer (%s)" % (st.get("error") or "enabled")):
+    if not v.line(st.get("enabled") is True, "the page's controls answer (%s)" % (
+            "enabled" if st.get("enabled") is True else st.get("error") or why)):
         return 1
     labels = st.get("labels", {})
     v.line(a.conf in st.get("configs", []) and labels.get(a.conf) == a.label,

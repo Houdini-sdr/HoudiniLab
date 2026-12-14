@@ -140,13 +140,12 @@ def logfig(run):
     coh = [float(v) for v in re.findall(r"syncSearch: detection #\d+ statistic ([\d.]+) vs bar", L)]
     seat = [int(v) for v in re.findall(r"pilot_grid_off=([-\d]+)", L)]
     snr = [float(v) for v in re.findall(r"beacon alive .*?snr ([\d.]+) dB", L)]
-    cns = sl.CNS_SUMMARY.findall(L)
     # median, not min: a detection whose beacon straddles the read boundary
     # reads low (0.35 at idx 701 on F0 run 1) while the link is the same
     return {"coh": st.median(coh) if coh else float("nan"),
             "seat": st.mean(seat) if seat else float("nan"), "seat_sd": st.pstdev(seat) if seat else float("nan"),
             "bsnr": st.median(snr) if snr else float("nan"),
-            "cns_low": "%s/%s" % (cns[-1][1], cns[-1][0]) if cns else "none",
+            "cns_low": sl.cns_low_text(sl.cns_total(L.splitlines())),
             # device warnings reach only the client (SH-438): count them here
             "warn": len(re.findall(r"\[WARNING\]", L)), "intr": len(re.findall(r"IntrStatus", L)),
             "bad": len(re.findall(r"BAD SYNC|UE PILOT LOST", L))}

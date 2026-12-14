@@ -65,6 +65,10 @@ try:
           and sl.cns_total(Q) == (1024, None),
           "an unscored 16/64-QAM summary is read with its count and no low (mutation: the pattern reads only "
           "'L low', so a QAM run has no total): %s" % sl.cns_summaries(Q))
+    check(sl.cns_low_text(sl.cns_total(Q)) == "not scored/1024" and sl.cns_low_text(sl.cns_total(R)) == "7/900"
+          and sl.cns_low_text(None) == "none",
+          "a report's CNS column reads 'not scored' for an unscored run (mutation: '%%s/%%d' on the raw low, "
+          "'None/1024'): %s" % sl.cns_low_text(sl.cns_total(Q)))
     qlog = os.path.join(d, "qam.log")
     open(qlog, "w").write("\n".join(Q) + "\n")
     qrun = os.path.join(d, "D2_010203")

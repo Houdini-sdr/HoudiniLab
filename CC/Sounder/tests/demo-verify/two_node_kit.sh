@@ -15,20 +15,23 @@
 # config's own runs from a copy under $OUT, so the checkout stays clean.
 # Environment: OUT (default ~/app_archive/two_node), VENV (default
 # ~/houdini_test, also handed to demo_run.sh), CORES (default 16,18,19),
-# CONF_FILE (default files/houdini-dualband-xw-steer-slots.json, the demo; another
-# config's runs and copies carry its name, so the demo's are not overwritten).
+# CONF_FILE (default files/houdini-dualband-xw-steer-slots.json, the demo; a relative
+# path is read from CC/Sounder, else from the calling directory; another config's
+# runs and copies carry its name, so the demo's are not overwritten).
 PHASE=${1:?pre|seat|demo}
 TXADV=${2:?tx_advance}
 PREFIX=${3:?host-plugin prefix}
 EXAMPLES=${4:-}
 HERE=$(cd "$(dirname "$0")" && pwd)
+CALLER=$PWD
 cd "$HERE/../.." || exit 2                     # CC/Sounder
 OUT=${OUT:-$HOME/app_archive/two_node}
 VENV=${VENV:-$HOME/houdini_test}
 DEMO_CONF=files/houdini-dualband-xw-steer-slots.json
 BASE=${CONF_FILE:-$DEMO_CONF}
-[ -f "$BASE" ] || { echo "no config $BASE"; exit 2; }
-NAME=; [ "$BASE" = "$DEMO_CONF" ] || NAME=$(basename "$BASE" .json | sed 's/^houdini-//')_
+case $BASE in /*) ;; *) [ -f "$BASE" ] || BASE=$CALLER/$BASE ;; esac
+[ -f "$BASE" ] || { echo "no config ${CONF_FILE:-$DEMO_CONF} (in CC/Sounder or $CALLER)"; exit 2; }
+NAME=; [ "$(realpath "$BASE")" = "$(realpath "$DEMO_CONF")" ] || NAME=$(basename "$BASE" .json | sed 's/^houdini-//')_
 TOPO=files/topology-houdini-dualband-swap.json
 CORES=${CORES:-16,18,19}
 mkdir -p "$OUT"
@@ -36,7 +39,7 @@ source "$VENV/bin/activate" || exit 2
 export LD_LIBRARY_PATH=$VIRTUAL_ENV/lib
 
 CONF=$BASE
-if [ "$(python3 -c "import json,sys; print(json.load(open('$BASE'))['tx_advance'][0])")" != "$TXADV" ]; then
+if [ "$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['tx_advance'][0])" "$BASE")" != "$TXADV" ]; then
   CONF=$OUT/conf-${NAME}txadv$TXADV.json
   python3 - "$BASE" "$CONF" "$TXADV" <<'PY' || exit 2
 import json, sys

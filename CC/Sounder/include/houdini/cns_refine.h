@@ -18,8 +18,11 @@
  * best in least squares (the data-aided normalisation an EVM measurement uses).
  * It is a fine step after the blind estimate: its decisions need the points
  * within half a grid step, so it follows the blind estimate, not replaces it.
- * Below about 20 dB MER for 64-QAM some decisions are wrong and the fit reads a
- * little high, the way the page's decision-directed MER already does.
+ * Below about 20 dB MER for 64-QAM some decisions are wrong and the fit reads
+ * high, more than the unit-rms scaling did: on noise alone (a dead uplink) a
+ * 600-point frame reads about 16 dB fitted against 12.5 dB at unit rms for
+ * 64-QAM, and about 11 dB against 9 dB for 16-QAM (simulated), both far under
+ * the verdict's MER floors (33 dB sub-6, 28 dB X-IF).
  */
 #pragma once
 

@@ -12,13 +12,22 @@ using cf = std::complex<float>;
 static int fails = 0;
 static void check(bool ok, const char* what) { std::printf("%s %s\n", ok ? "PASS" : "FAIL", what); fails += !ok; }
 
+// The test's own slicer, by search over the levels: the MER below must not use
+// the header's qamSlice, or a slicer bug would cancel out of the measurement.
+static double nearestLevel(double v, int lvl) {
+  double best = 1 - lvl;
+  for (int k = 1 - lvl; k <= lvl - 1; k += 2)
+    if (std::fabs(v - k) < std::fabs(v - best)) best = k;
+  return best;
+}
+
 static double merDb(const std::vector<cf>& pts, int mod) {
   const int lvl = 1 << (mod / 2);
   const double nrm = std::sqrt(2.0 * (lvl * lvl - 1) / 3.0);
   double e = 0.0;
   for (const auto& p : pts) {
     const double x = p.real() * nrm, y = p.imag() * nrm;
-    e += (std::pow(x - houdini::qamSlice(x, lvl), 2) + std::pow(y - houdini::qamSlice(y, lvl), 2)) / (nrm * nrm);
+    e += (std::pow(x - nearestLevel(x, lvl), 2) + std::pow(y - nearestLevel(y, lvl), 2)) / (nrm * nrm);
   }
   return -10.0 * std::log10(std::max(e / pts.size(), 1e-10));
 }
@@ -49,6 +58,18 @@ static std::vector<cf> qam(int mod, size_t n, double deg, double amp, double snr
 }
 
 int main() {
+  // The slicer against known answers, inside the grid and far past its edges.
+  {
+    // 8.5 and 4.5 round to k == lvl, one past the top level: only the clamp at lvl - 1 catches them.
+    const double cases[][3] = {{8, -100.0, -7}, {8, 100.0, 7}, {8, 8.5, 7}, {8, 7.9, 7}, {8, -7.9, -7},
+                               {8, 6.1, 7},     {8, 5.9, 5},   {8, 0.2, 1}, {8, -0.2, -1}, {8, 2.1, 3},
+                               {8, 1.9, 1},     {4, 100.0, 3}, {4, 4.5, 3}, {4, -100.0, -3}, {4, 2.1, 3},
+                               {4, -1.9, -1}};
+    bool ok = true;
+    for (const auto& c : cases) ok = ok && houdini::qamSlice(c[1], static_cast<int>(c[0])) == c[2];
+    check(ok, "qamSlice's known answers, the grid's edges included (mutations: the clamp at k > lvl, or no clamp, or "
+              "no clamp below 0)");
+  }
   // 64-QAM, 600 points, 2 degrees off and at an arbitrary level, 39 dB: the demo's sub-6 case.
   {
     auto a = qam(6, 600, 2.0, 0.37, 39.0, 1), b = a;
@@ -73,10 +94,22 @@ int main() {
     for (const auto& x : b) pw += std::norm(x);
     pw /= b.size();
     unitRms(a);
-    check(pw < 0.975 && merDb(a, 6) < 38.0, "a sample at 0.970 of the alphabet's power, unit rms: under 38 dB (the test's premise)");
+    check(pw < 0.975 && merDb(a, 6) < 38.0,
+          "a sample at 0.970 of the alphabet's power, unit rms: under 38 dB (the test's premise; mutation: a fixture "
+          "seed whose sample sits at the alphabet's power, so unit rms alone is on the grid)");
     houdini::qamDecisionFit(b, 6);
     check(merDb(b, 6) > 60.0, "the same sample fitted: on the grid, above 60 dB (mutation: rescale to unit rms after the fit)");
     std::printf("     power %.3f: %.1f dB unit rms, %.1f dB fitted\n", pw, merDb(a, 6), merDb(b, 6));
+  }
+  // 64-QAM 8 degrees off, past what the blind estimate leaves (about 3.6 at most in
+  // simulation): one fit's decisions err at the corners, the second fit's do not.
+  {
+    auto b = qam(6, 600, 8.0, 1.0, 39.0, 7), c = b;
+    houdini::qamDecisionFit(c, 6, 1);
+    houdini::qamDecisionFit(b, 6);
+    check(merDb(c, 6) < 30.0 && merDb(b, 6) > 37.5,
+          "64-QAM 8 deg off at 39 dB: under 30 dB after one fit, above 37.5 dB after the default two (mutation: "
+          "the default iters 1)");
   }
   // 16-QAM, 5 degrees off at 35 dB.
   {

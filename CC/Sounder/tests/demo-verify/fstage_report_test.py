@@ -110,6 +110,17 @@ except ValueError:
     refused = True
 # Fails under: removing the numerology check in stage_stats.
 check(refused, "one tag reused for two numerologies is refused")
+
+# ---- the log's CNS column, a 16/64-QAM run included -------------------------
+for name, line, want in (("q1_000001", "CNS 64-QAM at frame 600 (512 datagrams, not scored): the score reads QPSK only",
+                          "not scored/512"),
+                         ("q1_000002", "CNS score 0.97 rot +0.4 deg at frame 600 (512 datagrams, 3 low)", "3/512")):
+    qrun = os.path.join(root, name)
+    os.makedirs(qrun)
+    open(os.path.join(qrun, name + ".log"), "w").write("57:000001 INFOR: " + line + "\n")
+    got = fr.logfig(qrun).get("cns_low")
+    check(got == want, "the CNS column reads %s (mutation: the column built from the pattern's raw groups, "
+          "'/512' for an unscored run): %s" % (want, got))
 shutil.rmtree(root)
 os.remove(f.name); os.remove(cut.name)
 print("%d failure(s)" % fails); sys.exit(1 if fails else 0)

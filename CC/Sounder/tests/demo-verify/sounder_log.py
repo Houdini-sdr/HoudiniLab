@@ -59,6 +59,14 @@ def cns_total(lines):
     return s[-1][1:] if s else None
 
 
+def cns_low_text(total):
+    """cns_total's (datagrams, low) as a report column: 'low/datagrams', 'not
+    scored/datagrams' for a 16/64-QAM run, 'none' with no summary."""
+    if total is None:
+        return "none"
+    return "%s/%d" % ("not scored" if total[1] is None else total[1], total[0])
+
+
 def alarm_kinds(lines):
     """Counter of the alarm kinds in link-health lines, one entry per item, in
     the forms link_health.h writes them: a counter rise '<name> +N', a

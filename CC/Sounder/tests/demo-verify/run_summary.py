@@ -119,6 +119,11 @@ def verdict(L, mer=None):
     elif cns[1] is not None and cns[1] >= CNS_LOW_FAIL * cns[0]:
         out.append(("FAIL", "BS: %d of %d constellation records low (%.1f %%): an antenna carries no usable data"
                             % (cns[1], cns[0], 100.0 * cns[1] / cns[0])))
+    elif cns[1] is None and mer is None:
+        # A dashboard session's 16/64-QAM log: neither the low score nor
+        # mer.txt judges an antenna, so a dead one passes unless this says so.
+        out.append(("WARN", "BS: %d constellation records, not scored (16/64-QAM) and no mer.txt: no antenna's data "
+                            "was judged here, the page's MER per antenna is the read" % cns[0]))
     # Per antenna (AP-117): the dashboard's MER samples, each antenna against
     # its band's floor. The median rides out a cold start's first minutes.
     if mer is not None:
@@ -226,13 +231,20 @@ def verdict(L, mer=None):
     # seat) holds only while every stream's latency comes from the device's table.
     # Each mode V bring-up logs both directions' records; any other source names
     # the stream whose seat may have moved.
+    # A record that could not be read, or that names no source, confirms
+    # nothing either.
     off = set()
     for l in L:
-        m = re.search(r"\b(BS|UE) (\S+) mode V: (RX|TX)_CONVERTER_LATENCY -> (.*)$", l)
-        if m:
-            for lab, f in parse_report(m.group(4))[1].items():
-                if f.get("latency_src", "table") != "table":
-                    off.add("%s %s %s %s latency_src=%s" % (m.group(1), m.group(2), m.group(3), lab, f["latency_src"]))
+        m = re.search(r"\b(BS|UE) (\S+) mode V: (RX|TX)_CONVERTER_LATENCY (?:->\s*(.*)|unreadable: (.*))$", l)
+        if not m:
+            continue
+        who = "%s %s %s" % m.group(1, 2, 3)
+        groups = parse_report(m.group(4))[1] if m.group(5) is None else {}
+        if not groups:
+            off.add("%s %s" % (who, "unreadable" if m.group(5) is not None else "no stream in the record"))
+        for lab, f in groups.items():
+            if f.get("latency_src") != "table":
+                off.add("%s %s latency_src=%s" % (who, lab, f.get("latency_src", "(none)")))
     if off:
         out.append(("WARN", "a converter latency not from the device's table, so the pilot seat (tx_advance) may "
                             "have moved: " + "; ".join(sorted(off))))
