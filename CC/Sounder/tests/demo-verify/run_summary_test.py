@@ -169,6 +169,12 @@ w = [t for lv, t in rs.verdict(GOOD + [UNR, EMPTY]) if lv == "WARN"]
 check(len(w) == 1 and "BS 192.168.10.22 RX unreadable" in w[0] and "BS 192.168.10.22 TX no stream in the record" in w[0],
       "an unreadable or empty latency record warns, naming the node and direction (mutations: the unreadable form "
       "not matched, or a record with no stream read as clean): %s" % w)
+UNR_UE = "57:2 INFOR: UE 192.168.10.21 mode V: TX_CONVERTER_LATENCY unreadable: remote call timed out"
+check("WARN" not in levels(GOOD + [UNR_UE, LAT % "table"]),
+      "a retried open's table record replaces the failed attempt's (mutation: every record accumulated)")
+w = [t for lv, t in rs.verdict(GOOD + [LAT % "table", UNR_UE]) if lv == "WARN"]
+check(len(w) == 1 and "UE 192.168.10.21 TX unreadable" in w[0],
+      "the last record is the one judged (mutation: the first record per node and direction kept): %s" % w)
 K2 = rs.alarm_kinds([
     "57:4 WARNG: UE x link health: [UE x] 5.0 s: irq 1/s, preflight FAIL TX1:late=11: preflight new FAIL TX1:late=11 | app: rx_err +0, rx_short +0, rx_pad +0, tx_short +0, tx_sat +0",
     "57:5 WARNG: UE x link health: [UE x] 5.0 s: irq 1/s, preflight FAIL TX1:late=11: preflight new FAIL TX1:late=11; tx1.late +3 | app: rx_err +0, rx_short +0, rx_pad +0, tx_short +0, tx_sat +0"])

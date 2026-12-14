@@ -232,19 +232,23 @@ def verdict(L, mer=None):
     # Each mode V bring-up logs both directions' records; any other source names
     # the stream whose seat may have moved.
     # A record that could not be read, or that names no source, confirms
-    # nothing either.
-    off = set()
+    # nothing either. A retried open logs its records again: the last one for
+    # each node and direction is the one the run used.
+    last = {}
     for l in L:
         m = re.search(r"\b(BS|UE) (\S+) mode V: (RX|TX)_CONVERTER_LATENCY (?:->\s*(.*)|unreadable: (.*))$", l)
         if not m:
             continue
         who = "%s %s %s" % m.group(1, 2, 3)
         groups = parse_report(m.group(4))[1] if m.group(5) is None else {}
+        issues = set()
         if not groups:
-            off.add("%s %s" % (who, "unreadable" if m.group(5) is not None else "no stream in the record"))
+            issues.add("%s %s" % (who, "unreadable" if m.group(5) is not None else "no stream in the record"))
         for lab, f in groups.items():
             if f.get("latency_src") != "table":
-                off.add("%s %s latency_src=%s" % (who, lab, f.get("latency_src", "(none)")))
+                issues.add("%s %s latency_src=%s" % (who, lab, f.get("latency_src", "(none)")))
+        last[who] = issues
+    off = set().union(*last.values())
     if off:
         out.append(("WARN", "a converter latency not from the device's table, so the pilot seat (tx_advance) may "
                             "have moved: " + "; ".join(sorted(off))))

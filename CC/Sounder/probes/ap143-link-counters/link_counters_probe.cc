@@ -37,13 +37,13 @@ int main(int argc, char** argv) {
   int watch_s = 0;
   if (watch) {
     char* end = nullptr;
-    watch_s = argc == 4 ? static_cast<int>(std::strtol(argv[3], &end, 10)) : 0;
-    if (end == nullptr || *end != '\0' || watch_s <= 0) watch_s = 0;
+    const long v = argc == 4 ? std::strtol(argv[3], &end, 10) : 0;
+    watch_s = end != nullptr && end != argv[3] && *end == '\0' && v > 0 && v <= 86400 ? static_cast<int>(v) : 0;
   }
   if (argc < 2 || argc > 4 || (watch && watch_s == 0) || (!watch && argc > 3)) {
     std::fprintf(stderr,
                  "usage: link_counters_probe <node address> [<port, default 55132>]\n"
-                 "       link_counters_probe <node address> watch <seconds>\n");
+                 "       link_counters_probe <node address> watch <seconds, 1 to 86400>\n");
     return 2;
   }
   const std::string ip = argv[1];

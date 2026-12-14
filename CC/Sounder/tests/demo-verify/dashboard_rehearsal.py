@@ -235,7 +235,7 @@ def main():
     st, why = {}, None
     for _ in range(60):
         try:
-            st = get(base + "/control")
+            st, why = get(base + "/control"), None
             break
         except urllib.error.HTTPError as e:  # an answer: a refusal (403 for a host name) is not retried
             try:
@@ -246,8 +246,13 @@ def main():
         except OSError as e:  # not up yet
             why = "no answer from %s: %r" % (base, e)
             time.sleep(1)
-    if not v.line(st.get("enabled") is True, "the page's controls answer (%s)" % (
-            "enabled" if st.get("enabled") is True else st.get("error") or why)):
+    if st.get("enabled") is True:
+        reason = "enabled"
+    elif why or st.get("error"):
+        reason = why or st["error"]
+    else:  # csi_server's answer when started without --control
+        reason = "the page answers with its controls off: the dashboard was started without --control"
+    if not v.line(st.get("enabled") is True, "the page's controls answer (%s)" % reason):
         return 1
     labels = st.get("labels", {})
     v.line(a.conf in st.get("configs", []) and labels.get(a.conf) == a.label,
