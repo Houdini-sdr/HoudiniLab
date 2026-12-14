@@ -369,7 +369,7 @@ steered, cabled):
 | MER (15 s samples) | sub-6 33.8-38.8 dB, X-IF 28.3-33.2 dB | 9.85's 53 min run on 0.6.0: means 37.2 and 31.8 dB; 9.91's 10 min run on fpga 1.47 and 0.7.0: medians 35.2 and 29.8 dB, about 2 dB lower on both bands, not yet traced. The verdict's floors are 33 and 28 dB by the median (A4). A cold start (just after a node power cycle) swings for the first few minutes while the steering converges |
 | Constellation low | 0.0 % in every 300 s window | from the run report's CNS lines |
 | Beacon SNR at the UE | about 37-47 dB wired, fixed per bring-up | the sync card's `beacon SNR`; over the air the detector floor is 25 dB |
-| Pilot seat at the BS (`pilot_grid_off`) | -3 to +2, means near 0 | `tx_advance` 3 on fpga 1.57 and SoapyHoudiniSDR 0.9.0: -2 to +3, mean +0.28 over a 150 s run (9.95). Before 0.9.0, `tx_advance` 198 on fpga 1.44 and 0.6.0: means -0.1 to -0.4 in three bring-ups and -0.9 over an hour (9.86); -2 to +2 once settled, mean about -0.4, on fpga 1.47 and 0.7.0 (9.91). The margin is the burst's 32-sample zero pad on each side (`ofdm_tx_zero_prefix`, `ofdm_tx_zero_postfix`); A7 says what happens past it |
+| Pilot seat at the BS (`pilot_grid_off`) | -3 to +3, means near 0 (the 48 MHz fallback: 0 to +4, mean +1.4, 9.96) | `tx_advance` 3 on fpga 1.57 and SoapyHoudiniSDR 0.9.0: -2 to +3, mean +0.28 over a 150 s run (9.95). Before 0.9.0, `tx_advance` 198 on fpga 1.44 and 0.6.0: means -0.1 to -0.4 in three bring-ups and -0.9 over an hour (9.86); -2 to +2 once settled, mean about -0.4, on fpga 1.47 and 0.7.0 (9.91). The margin is the burst's 32-sample zero pad on each side (`ofdm_tx_zero_prefix`, `ofdm_tx_zero_postfix`); A7 says what happens past it |
 | BS frames per second | about 50 (slots config), about 57 (all-rx config) | from the HOUDINI_BS_RX lines |
 | End-of-run lines | `RX read check`: 0 lost in rx slots, 0 out of order, 0 time jumps; `AP-87 slot check`: 0 outside the rx slots; `RX_HOST_STATUS`: tdd_straddle 0, and on fpga 1.34 tdd_drop 0 (a TDD map the packets do not tile ends the stream, and the run with it) | anything nonzero is a finding, not noise |
 
@@ -461,7 +461,7 @@ steered, cabled):
   That is not a `tx_advance` error; read the seat once the offset has
   settled. Re-derive after any cabling, converter or stack change: the
   configs' `_tx_advance_note` gives the procedure.
-- **Late UE TX in the minute after the hourly update check.** The rig host's
+- **Late UE TX in the minutes after the hourly update check.** The rig host's
   DGX Dashboard (`dgx-dashboard-admin`) checks for updates every hour, at the
   minute and second of the rig host's boot (hh:26:39 on the boot of 9.84 to
   9.91, hh:00:30 on the boot of 9.95 and 9.96; `systemctl show -p
@@ -470,12 +470,12 @@ steered, cabled):
   `mstflint` queries of the ConnectX data NIC and `nvidia-smi` over the next
   minute. Every late-TX burst of 9.85 and 9.86 fell inside that minute, while
   the queries ran, and none outside it (in 9.86's hour run each late window
-  held an `mstflint` start); so did two of 9.84's three, and both of 9.96's
-  (on fpga 1.57 and 0.9.0, 1.5 to 2 min after the firing, none in about 45
-  min of the demo config outside it). A link-health
-  WARN on the UE's TX in the minute after the firing is this, not the radios. Stopping the service
-  for a demo (`sudo systemctl stop dgx-dashboard-admin`, the owner's call)
-  should remove it; that is not measured yet.
+  held an `mstflint` start); so did two of 9.84's three. On fpga 1.57 and
+  0.9.0 both of 9.96's fell later, 1.5 to 2 min after the firing, and none in
+  about 45 min of the demo config away from it. A link-health WARN on the
+  UE's TX in the first two minutes after the firing is this, not the radios.
+  Stopping the service for a demo (`sudo systemctl stop dgx-dashboard-admin`,
+  the owner's call) should remove it; that is not measured yet.
 
 ### A8. Stopping and recovery
 
@@ -484,7 +484,7 @@ steered, cabled):
 - A TX playout freeze (A7): Stop, then Start. The new run's stream setup clears it.
 - A run that does not start because the RX setup was refused, the refusal naming
   an ADC block still latched (`SUBADC_DCDR`) after its eighth start-up attempt:
-  the ADC's bring-up retry ran out (SH-227). From SoapyHoudiniSDR 0.9.0 the device
+  the ADC's bring-up retry ran out. From SoapyHoudiniSDR 0.9.0 the device
   restarts the tile up to eight times and then refuses the setup by name, where
   older releases ran the channel latched and degraded. Start again once no other
   stream holds that tile: a fresh setup reruns the tile bring-up.
