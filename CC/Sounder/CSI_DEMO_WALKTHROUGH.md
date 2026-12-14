@@ -923,15 +923,15 @@ it (its newest section 9 row is always the current one):
 
 | | |
 |---|---|
-| Date | 2026-10-26 |
-| Setup | "Demo, X-band chain": sub-6 on cables, X-band over the air between the two X-band front ends; 91 minutes on the dashboard |
-| Gateware (fpga) | 1.47, commit `86c011a5` |
-| SoapyHoudiniSDR (device and host) | 0.7.0, commit `f6a74e22` (develop after PR #55, `618cc955`) |
-| HoudiniLab | develop after PR #8, merge `fd4c5aa` |
-| Sub-6 MER | median 36.9 dB |
-| X-band MER | median 29.4 dB; 20.8 dB with the path blocked by hand, recovered each time with no pilot lost |
+| Date | 2026-12-10 |
+| Setup | "Demo, cabled": sub-6 and the X-band IF on cables between the two nodes, no X-band front ends; 20 minutes on the dashboard, then a second Start |
+| Gateware (fpga) | 1.57, commit `c3aae45b` |
+| SoapyHoudiniSDR (device and host) | 0.9.0, commit `133795e0` |
+| HoudiniLab | branch `feat/ap143-stream-flagday` as merged to develop, rig build `0889587` |
+| Sub-6 MER | median 37.9 dB |
+| X-band MER | median 32.3 dB (the X-band IF on cables) |
 
-This code now reads the status texts of a later gateware and SoapyHoudiniSDR
-pair (fpga 1.56, SoapyHoudiniSDR 0.8.0), on which the full two-node demo has
-not run yet: single-node checks on two boards have (the setup check, the
-teardown, a base-station bring-up with the link monitor).
+The final tree, with the 16-QAM and 64-QAM fit, ran each cabled entry for a
+shorter run on the same pair: QPSK 38.6 and 33.0 dB, 16-QAM 38.3 and 32.7 dB,
+64-QAM 38.2 and 32.3 dB (sub-6, then the X-band IF). The "Demo, X-band chain"
+entry, with the X-band front ends, has not run on this pair.
