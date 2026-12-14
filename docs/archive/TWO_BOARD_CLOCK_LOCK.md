@@ -85,7 +85,7 @@ the UE pilot drifts across the BS frame and can't be seated in the rx_gate.
 Measured, current:
 
 - **The two boards are not frequency-locked.** Direct observation, independent of
-  any CFO estimate: measured pilot frame-offsets jump 10k–90k samples between
+  any CFO estimate: measured pilot frame-offsets jump 10k to 90k samples between
   scans, so the beacon-synced UE pilot walks the entire 122880-sample BS frame. A
   FIXED `ue_tx_advance_ticks` cannot hold it in the fixed rx_gate → the recorded
   `Pilot_Samples` stays at the noise floor. The scope two-tone check below shows
@@ -94,7 +94,7 @@ Measured, current:
 - **The rest of the loop is proven good** and is NOT the blocker: beacon sync locks
   (client re-syncs, `corr_scale=100`), the UE pilot emits (`ch1:acked` climbs, no
   underflow), the reverse cable carries it (tone rms ~1000), and a whole-frame BS
-  scan finds the pilot on-air at peak-rms 400–600.
+  scan finds the pilot on-air at peak-rms 400 to 600.
 - **Frame geometry:** 122880 samples = 1.000 ms; TDD symbol = 61440 = 0.5 ms;
   rx_gate capture = one 4096-sample slot (33 µs).
 

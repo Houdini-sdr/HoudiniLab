@@ -8,12 +8,12 @@ change this file in the same commit.
 
 Evidence for everything below lives in `DEMO_VERIFICATION.md`.
 
-This is the dual-band demo (AP-79: sub-6 plus the X-band IF, HS-202 mode V)
+This is the dual-band demo (sub-6 plus the X-band IF, in mode V)
 on the rig host `.26`, the bench as it stands. The earlier single-band CSI
 demo on rig B (`.64`) is a record of that bench, not a procedure to follow:
 `../../docs/archive/RIG_B_SINGLE_BAND_RUNBOOK.md`.
 
-## Part A: the dual-band demo (AP-79)
+## Part A: the dual-band demo
 
 Part A in one table, so you can go straight to the piece you need:
 
@@ -150,11 +150,11 @@ The XUD1A is the reworked board (RF 9.5 GHz, LO 13.88 GHz). It needs:
    Levels (the software lane's measurements): with Table 7 the XUD1A loop
    reads about 22 dB stronger at RF 9.5 GHz than at 10 GHz (-32 against
    -54.5 dBm; the earlier "about 9.5 dB weaker at 10 GHz" of
-   `DEMO_VERIFICATION.md` 9.68 was the automatic doubler filter's low state,
-   SH-451). Through the whole chain a -12 dBFS tone reads -28 dBm at ADC_B
+   `DEMO_VERIFICATION.md` 9.68 was the automatic doubler filter's low
+   state). Through the whole chain a -12 dBFS tone reads -28 dBm at ADC_B
    with about 40 dB SNR in 100 MHz at attenuation 0. The sounder's MER through
    this chain is not measured yet: the first `-fe` run is that measurement.
-3. A config with `xband_frontend_static` (AP-86: the session holds the UE's
+3. A config with `xband_frontend_static` (the session holds the UE's
    board in static TX and the BS's in static RX; without it `.21`'s guarded
    channel plays silence): `files/houdini-dualband-xw-steer-slots-fe.json`
    (with slots mode) or `files/houdini-dualband-xw-steer-fe.json`. Within the
@@ -215,7 +215,7 @@ The XUD1A is the reworked board (RF 9.5 GHz, LO 13.88 GHz). It needs:
   Keep the checkout at the radios' release as they move past it.
 - **Cores.** The sounder's `--core_map` places its threads by role and the
   main thread pins itself only after the radios start, so the plugin's BS
-  receive workers run on the housekeeping cores 0-9 (AP-81, 9.44). The launch
+  receive workers run on the housekeeping cores 0-9 (9.44). The launch
   (A4) puts the main thread on isolated core 16 and the UE's two TX pacers on
   isolated 18 and 19 (on the boot of 9.84 and 9.85, `.21`'s BS receive flow
   lands on core 15; A4 says how to check yours).
@@ -324,10 +324,10 @@ flag) launch one sounder run with the logs and dumps that `rung_report.py` and
 counts before and after a run, and `gate_runs.py` the BS landing dumps
 (9.70).
 
-`demo_run.sh` starts the freeze watcher itself. HS-227 is fixed from fpga 1.32
-(A7) and the watcher stays as a cheap guard: it reads only the local log (no
-network traffic) and prints one line when any TX channel's `played` stops, or
-when the device reports `PLAYOUT FROZEN`. For a run started another way:
+`demo_run.sh` starts the freeze watcher itself. The TX playout freeze is fixed
+from fpga 1.32 (A7) and the watcher stays as a cheap guard: it reads only the
+local log (no network traffic) and prints one line when any TX channel's
+`played` stops, or when the device reports `PLAYOUT FROZEN`. For a run started another way:
 
 ```sh
 python3 tests/demo-verify/freeze_watch.py --run-dir $PWD/ap79_runs --tag <TAG> > /tmp/<TAG>_freeze.txt 2>&1 &
@@ -381,11 +381,11 @@ steered, cabled):
   instance on the node, and its setup and its close reset state the run depends
   on (gains, and the X-band front end's static state). The dashboard's Check
   already refuses while a run is live. Run the setup check before Start.
-- **UE transmit timing on the host (SH-427) is solved** with the isolated layout
+- **UE transmit timing on the host is solved** with the isolated layout
   above: the pacer's worst wake over a 35 min run is about 0.3 ms (9.43-9.46).
   Read the installed host plugin's build id in the setup check before judging a
   run.
-- **A UE TX playout freeze (HS-227)** is fixed from bitstream 1.32: no freeze
+- **A UE TX playout freeze** is fixed from bitstream 1.32: no freeze
   in any demo-length run on 1.32 or later (9.57 to 9.71). On an older
   bitstream the UE's FPGA can stop playing its TX bank at a random time and
   judge every later packet late (9.44, 9.45); the BS then loses the UE's
@@ -400,7 +400,7 @@ steered, cabled):
   The control calls to the radios run on their own network (A1: a USB
   RTL8153B, `enx00e04c242668`, driver r8152, linked at 100 Mb/s). Never copy
   large files off the host during a run.
-- **Radio opens that time out (SH-442).** A launch sometimes cannot open the BS
+- **Radio opens that time out.** A launch sometimes cannot open the BS
   within the device timeout (`SoapyRPCUnpacker::recv() TIMEOUT` in the log).
   The sounder retries the open itself ("Radio open failed (attempt 1 of 2):
   ...; retrying", the cause after the colon); if every try fails ("no retry
@@ -412,12 +412,12 @@ steered, cabled):
   in four of seven long runs and MER fell from about 30 to 12-18 dB (sub-6) and
   9-12 dB (X-IF) (9.33, 9.34, 9.44, 9.45). The slots configs also remove each
   lane's residual offset before the FFT (`bs_cfo_pre_fft`) and widen the
-  steering deadband to 0.12 ppm (one DAC count moves about 0.19 ppm, SH-462).
+  steering deadband to 0.12 ppm (one DAC count moves about 0.19 ppm).
 - **Host timing.** One run in several shows a single UE TX late-release event of
   a frame or two mid-run with no visible effect (9.71). After a rig-host reboot
   with the pinning unchecked, the demo run had 25 such events, 63 frames in
   71 min (9.82): run `pacer_core_check.py` after every boot (A8c step 5). The
-  durable guard is keeping every NIC receive queue off the pacer cores (AP-106).
+  durable guard is keeping every NIC receive queue off the pacer cores.
 - **Egress counters.** Each radio's per-port egress drop counts, its one
   marked-frame count (a single count after the ports merge) and its count of
   frames drained while the data link was down are 64 bits, so nothing fills or
@@ -435,7 +435,7 @@ steered, cabled):
 - **The pilot seat and `tx_advance`.** From SoapyHoudiniSDR 0.9.0 the stamps
   name the converter instant, so the converters' latencies left the loop and
   `tx_advance` fell from 198 to 3: at 3 the seat reads -2 to +3, mean +0.28, on
-  fpga 1.57 (9.95). What it holds now is the part outside the converters
+  fpga 1.57 (9.95). What it holds is the part outside the converters
   (cables, filters, the detector's conventions): it does not move with
   converter settings, rates or fpga builds while every stream's
   `*_CONVERTER_LATENCY` line (logged at each mode V bring-up) reads
